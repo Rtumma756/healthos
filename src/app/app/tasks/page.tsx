@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
-import { facilityIdsFor } from "@/lib/access";
+import { facilityIdsFor, taskScope } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { ListToolbar } from "@/components/list-toolbar";
@@ -30,7 +30,8 @@ export default async function TasksPage({
   const q = (params.q ?? "").trim();
   const facilityFilter =
     params.facility && allowed.includes(params.facility) ? params.facility : "";
-  const scope = { organizationId: ctx.user.organizationId, facilityId: { in: allowed } };
+  // Org-wide tasks (facilityId NULL) are in scope too — see taskScope.
+  const scope = taskScope(ctx, allowed);
   const [tasks, facilities] = await Promise.all([
     db.task.findMany({
       where: {

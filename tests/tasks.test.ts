@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testDb, makeOrg, makeUser, ctxFor, uniq } from "./helpers";
 import { createTask, transitionTask } from "../src/lib/services/tasks";
+import { facilityIdsFor, taskScope } from "../src/lib/access";
 import { PermissionDeniedError } from "../src/lib/permissions";
 import type { PrismaClient } from "@prisma/client";
 
@@ -114,5 +115,40 @@ describe("one task model (Care Handover history + HCM shape)", () => {
     await expect(createTask(db, auditorCtx, { title: "Should not exist", facilityId })).rejects.toThrow(
       PermissionDeniedError,
     );
+  });
+
+  it("organisation-wide tasks (no facility) appear in the list scope and dashboard counts", async () => {
+    // Regression: the list/dashboard scope was `facilityId: { in: allowed }`,
+    // which SQL-wise never matches NULL, so an org-wide task created via
+    // /app/tasks/new (Facility left at "Organisation-wide") was written
+    // but invisible in every list, search and count.
+    const orgWide = await createTask(db, staffCtx, {
+      title: `Org-wide ${uniq("scope")}`,
+      assigneeId: staffCtx.user.id,
+    });
+    const facilityTask = await createTask(db, staffCtx, {
+      title: `Facility ${uniq("scope")}`,
+      facilityId,
+      assigneeId: staffCtx.user.id,
+    });
+    const allowed = await facilityIdsFor(db, staffCtx);
+    const scope = taskScope(staffCtx, allowed);
+    const listed = await db.task.findMany({ where: scope });
+    const ids = listed.map((t) => t.id);
+    expect(ids).toContain(orgWide.id);
+    expect(ids).toContain(facilityTask.id);
+    const openCount = await db.task.count({ where: { ...scope, status: { not: "done" } } });
+    expect(openCount).toBeGreaterThanOrEqual(2);
+    const search = await db.task.findMany({
+      where: { ...scope, title: { contains: "Org-wide", mode: "insensitive" } },
+    });
+    expect(search.map((t) => t.id)).toContain(orgWide.id);
+    // Cross-org isolation still holds: another org's tasks never leak in.
+    const otherOrg = await makeOrg(db);
+    const otherTask = await db.task.create({
+      data: { organizationId: otherOrg.id, title: `Foreign ${uniq("scope")}` },
+    });
+    const listedAgain = await db.task.findMany({ where: scope });
+    expect(listedAgain.map((t) => t.id)).not.toContain(otherTask.id);
   });
 });

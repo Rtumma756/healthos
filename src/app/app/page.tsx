@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
-import { facilityIdsFor } from "@/lib/access";
+import { facilityIdsFor, taskScope } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { Card, PageHeader } from "@/components/ui";
 import { KpiCard, StatusPill } from "@/components/design-system";
@@ -19,7 +19,8 @@ export default async function DashboardPage() {
   const db = getDb();
   const orgId = ctx.user.organizationId;
   const allowedFacilities = await facilityIdsFor(db, ctx);
-  const scope = { organizationId: orgId, facilityId: { in: allowedFacilities } };
+  // Org-wide tasks (facilityId NULL) are in scope too — see taskScope.
+  const scope = taskScope(ctx, allowedFacilities);
 
   const [facilityCount, openTasks, overdueTasks, escalatedTasks, userCount] = await Promise.all([
     db.facility.count({ where: { organizationId: orgId, id: { in: allowedFacilities } } }),

@@ -46,6 +46,24 @@ export function requireFacilityAccess(ctx: SessionContext, allowedFacilityIds: s
 }
 
 /**
+ * Where-clause for "tasks this caller may see": tasks at their facilities
+ * PLUS organisation-wide tasks (facilityId NULL). A bare
+ * `facilityId: { in: ids }` drops org-wide rows — SQL IN never matches
+ * NULL — so an org-wide task was written (audit showed task.create) yet
+ * invisible in the Tasks list, search, and dashboard counts, while still
+ * reachable by id (the detail page only checks org + facility access,
+ * which passes for NULL). Facility-scoped reads (facility detail,
+ * facility delete guard) keep their exact-facility where and are
+ * unaffected — an org-wide task correctly does not belong to any facility.
+ */
+export function taskScope(ctx: SessionContext, allowedFacilityIds: string[]): Prisma.TaskWhereInput {
+  return {
+    organizationId: ctx.user.organizationId,
+    OR: [{ facilityId: { in: allowedFacilityIds } }, { facilityId: null }],
+  };
+}
+
+/**
  * Run fn inside a transaction scoped to one tenant (SET LOCAL
  * app.tenant_id). RLS policies bind inside the transaction; outside it
  * the setting does not leak (SET LOCAL is transaction-scoped).
