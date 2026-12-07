@@ -51,6 +51,10 @@ ALTER TABLE task_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE communication_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_patient_references ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_referrals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_appointment_references ENABLE ROW LEVEL SECURITY;
+ALTER TABLE referral_follow_ups ENABLE ROW LEVEL SECURITY;
 
 -- ---------- organizations: a tenant sees only its own row ----------
 DROP POLICY IF EXISTS org_isolation ON organizations;
@@ -152,6 +156,27 @@ CREATE POLICY tenant_isolation ON communication_events
 
 DROP POLICY IF EXISTS tenant_isolation ON audit_events;
 CREATE POLICY tenant_isolation ON audit_events
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+-- ---------- Phase 3 clinic tables ----------
+DROP POLICY IF EXISTS tenant_isolation ON clinic_patient_references;
+CREATE POLICY tenant_isolation ON clinic_patient_references
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON clinic_referrals;
+CREATE POLICY tenant_isolation ON clinic_referrals
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON clinic_appointment_references;
+CREATE POLICY tenant_isolation ON clinic_appointment_references
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON referral_follow_ups;
+CREATE POLICY tenant_isolation ON referral_follow_ups
   USING ("organizationId"::text = current_setting('app.tenant_id', true))
   WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
 

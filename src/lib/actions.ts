@@ -31,6 +31,15 @@ import {
   createTemplate,
   startWorkflow,
 } from "./services/workflows";
+import {
+  FOLLOW_UP_TYPES,
+  cancelReferral,
+  completeReferral,
+  createReferralFromDocument,
+  recordFollowUp,
+  reopenReferral,
+  updateReferral,
+} from "./services/referrals";
 import { markAllNotificationsRead, markNotificationRead } from "./services/notifications";
 import { getInboxItems, relatedLinkForInboxItem } from "./services/inbox";
 import type { SessionContext } from "./auth";
@@ -389,6 +398,136 @@ export async function markAllNotificationsReadAction(_prev: ActionState, fd: For
   } catch (e) {
     return toActionState(e);
   }
+}
+
+// ---------- Referrals (Phase 3) ----------
+
+export async function createReferralAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const documentId = formStr(fd, "documentId");
+  if (!documentId) return { ok: false, message: "Choose a referral letter first." };
+  try {
+    const { referenceNo } = await createReferralFromDocument(getDb(), ctx, {
+      documentId,
+      referredTo: formStr(fd, "referredTo") || undefined,
+      referringPhysician: formStr(fd, "referringPhysician") || undefined,
+      reason: formStr(fd, "reason") || undefined,
+      urgency: formStr(fd, "urgency") || undefined,
+      referralDate: formStr(fd, "referralDate") || undefined,
+      referenceNo: formStr(fd, "referenceNo") || undefined,
+      patientName: formStr(fd, "patientName") || undefined,
+      patientAgeYears: formStr(fd, "patientAgeYears") ? Number(formStr(fd, "patientAgeYears")) || null : null,
+    });
+    revalidatePath("/app/clinics");
+    revalidatePath("/app/documents");
+    revalidatePath("/app/inbox");
+    return okState(`Referral ${referenceNo} created.`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function updateReferralAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose a referral first." };
+  try {
+    await updateReferral(getDb(), ctx, id, {
+      referredTo: formStr(fd, "referredTo") || undefined,
+      referringPhysician: formStr(fd, "referringPhysician") || undefined,
+      reason: formStr(fd, "reason") || undefined,
+      urgency: formStr(fd, "urgency") || undefined,
+      referralDate: formStr(fd, "referralDate") || undefined,
+      targetDate: formStr(fd, "targetDate") || undefined,
+    });
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/clinics");
+  revalidatePath(`/app/clinics/referrals/${id}`);
+  return okState("Referral updated.");
+}
+
+export async function recordFollowUpAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  const type = formStr(fd, "type");
+  const note = formStr(fd, "note");
+  if (!id || !type || !note) return { ok: false, message: "Choose a follow-up type and write a short note." };
+  if (!FOLLOW_UP_TYPES.includes(type as (typeof FOLLOW_UP_TYPES)[number])) {
+    return { ok: false, message: "Choose a follow-up type from the list." };
+  }
+  const scheduledRaw = formStr(fd, "scheduledAt");
+  let scheduledAt: Date | null = null;
+  if (scheduledRaw) {
+    scheduledAt = new Date(scheduledRaw);
+    if (Number.isNaN(scheduledAt.getTime())) return { ok: false, message: "That appointment date and time does not look right." };
+  }
+  try {
+    await recordFollowUp(getDb(), ctx, id, {
+      type,
+      note,
+      appointment:
+        type === "Appointment booked"
+          ? { specialistName: formStr(fd, "specialistName"), scheduledAt: scheduledAt as Date, location: formStr(fd, "location") || undefined }
+          : undefined,
+    });
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/clinics");
+  revalidatePath(`/app/clinics/referrals/${id}`);
+  return okState("Follow-up recorded.");
+}
+
+export async function completeReferralAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose a referral first." };
+  try {
+    await completeReferral(getDb(), ctx, id);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/clinics");
+  revalidatePath(`/app/clinics/referrals/${id}`);
+  return okState("Referral completed.");
+}
+
+export async function cancelReferralAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  const reason = formStr(fd, "reason");
+  if (!id || !reason) return { ok: false, message: "Say why this referral is cancelled." };
+  try {
+    await cancelReferral(getDb(), ctx, id, reason);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/clinics");
+  revalidatePath(`/app/clinics/referrals/${id}`);
+  return okState("Referral cancelled.");
+}
+
+export async function reopenReferralAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  const reason = formStr(fd, "reason");
+  if (!id || !reason) return { ok: false, message: "Say why this referral is reopened." };
+  try {
+    await reopenReferral(getDb(), ctx, id, reason);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/clinics");
+  revalidatePath(`/app/clinics/referrals/${id}`);
+  return okState("Referral reopened.");
 }
 
 // ---------- Create a task from an inbox item ----------

@@ -17,6 +17,8 @@ export const dynamic = "force-dynamic";
 const NAV: { href: string; label: string; resource: string }[] = [
   { href: "/app", label: "Dashboard", resource: "organizations" },
   { href: "/app/inbox", label: "Inbox", resource: "tasks" },
+  { href: "/app/clinics", label: "Clinic Operations", resource: "referrals" },
+  { href: "/app/reports", label: "Reports", resource: "referrals" },
   { href: "/app/documents", label: "Documents", resource: "documents" },
   { href: "/app/workflows", label: "Workflows", resource: "workflows" },
   { href: "/app/tasks", label: "Tasks", resource: "tasks" },

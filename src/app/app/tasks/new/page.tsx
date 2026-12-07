@@ -32,18 +32,26 @@ export default async function NewTaskPage({
   const allowed = await facilityIdsFor(db, ctx);
   const params = (await searchParams) ?? {};
   // Follow-up prefill: ?relatedEntityType=document|task|workflow|
-  // communication&relatedEntityId=<id>. The linked record must exist
-  // in this organisation and (for facility records) be in scope —
-  // anything else is ignored and the form renders unlinked.
-  let initial: { title: string; facilityId: string; relatedEntityType: string; relatedEntityId: string; relatedLabel: string } | undefined;
+  // communication|referral&relatedEntityId=<id>. The linked record
+  // must exist in this organisation and (for facility records) be in
+  // scope — anything else is ignored and the form renders unlinked.
+  let initial: { title: string; facilityId: string; module?: string; relatedEntityType: string; relatedEntityId: string; relatedLabel: string } | undefined;
   const linkType = params.relatedEntityType ?? "";
   const linkId = (params.relatedEntityId ?? "").trim();
-  if (["document", "task", "workflow", "communication"].includes(linkType) && linkId) {
+  if (["document", "task", "workflow", "communication", "referral"].includes(linkType) && linkId) {
     const orgId = ctx.user.organizationId;
     let found: { title: string; facilityId: string | null; label: string } | null = null;
     if (linkType === "document") {
       const d = await db.document.findFirst({ where: { id: linkId, organizationId: orgId }, select: { title: true, facilityId: true } });
       if (d) found = { title: d.title, facilityId: d.facilityId, label: `Document — ${d.title}` };
+    } else if (linkType === "referral") {
+      const r = await db.clinicReferral.findFirst({
+        where: { id: linkId, organizationId: orgId },
+        select: { referenceNo: true, facilityId: true, patientReference: { select: { displayName: true } } },
+      });
+      if (r && allowed.includes(r.facilityId)) {
+        found = { title: r.referenceNo, facilityId: r.facilityId, label: `Referral ${r.referenceNo} — ${r.patientReference.displayName}` };
+      }
     } else if (linkType === "task") {
       const t = await db.task.findFirst({ where: { id: linkId, organizationId: orgId }, select: { title: true, facilityId: true } });
       if (t && (!t.facilityId || allowed.includes(t.facilityId))) found = { title: t.title, facilityId: t.facilityId, label: `Task — ${t.title}` };
@@ -58,6 +66,7 @@ export default async function NewTaskPage({
       initial = {
         title: (params.title ?? "").trim() || `Follow up: ${found.title}`,
         facilityId: found.facilityId ?? "",
+        module: linkType === "referral" ? "clinic" : undefined,
         relatedEntityType: linkType,
         relatedEntityId: linkId,
         relatedLabel: found.label,

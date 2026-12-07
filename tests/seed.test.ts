@@ -13,7 +13,7 @@ function runSeed(): string {
 describe("demo tenant seeder", () => {
   it("reconciles on consecutive runs", { timeout: 120000 }, () => {
     const first = runSeed();
-    expect(first).toMatch(/Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 7 users · 6 roles \(115 permissions\) · 5 tasks \(10 history events\) · 4 notifications · 2 workflow templates · 4 communication events · 3 documents \(6 AI jobs\) · 1 workflow instance · audit chain OK/);
+    expect(first).toMatch(/Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 7 users · 6 roles \(125 permissions\) · 16 tasks \(33 history events\) · 9 notifications · 2 workflow templates · 4 communication events · 8 documents \(16 AI jobs\) · 5 workflow instances · 5 referrals \(5 follow-ups, 1 appointment\) · audit chain OK/);
     const second = runSeed();
     expect(second).toMatch(/Seed reconciles:/);
     expect(second).toMatch(/audit chain OK/);
@@ -89,6 +89,57 @@ describe("demo tenant seeder", () => {
       const actions = events.map((e) => e.action);
       expect(actions).toContain("task.created");
       expect(actions).toContain("task.escalated");
+    } finally {
+      await db.$disconnect();
+    }
+  });
+  // Phase 3: the six seeded referrals cover every stage/SLA state.
+  it("seeds six clinic referrals across every stage and SLA state", { timeout: 120000 }, async () => {
+    runSeed();
+    const db = new PrismaClient({ datasources: { db: { url: process.env.TEST_DATABASE_URL } } });
+    try {
+      const org = await db.organization.findFirst({ where: { name: "Maple Grove Care Group" }, select: { id: true } });
+      const referrals = await db.clinicReferral.findMany({
+        where: { organizationId: org!.id },
+        orderBy: { referenceNo: "asc" },
+        include: { patientReference: true },
+      });
+      expect(referrals.map((r) => r.referenceNo)).toEqual(["REF-1042", "REF-1044", "REF-1045", "REF-1046", "REF-1047"]);
+      const byRef = Object.fromEntries(referrals.map((r) => [r.referenceNo, r]));
+      expect(byRef["REF-1042"].status).toBe("open");
+      expect(byRef["REF-1042"].patientReference.displayName).toBe("Margaret Ellis");
+      const tasks1042 = await db.task.findMany({ where: { relatedEntityType: "referral", relatedEntityId: byRef["REF-1042"].id } });
+      expect(tasks1042).toHaveLength(5);
+      expect(tasks1042.filter((t) => t.status === "done")).toHaveLength(3);
+      expect(tasks1042.filter((t) => t.status !== "done")).toHaveLength(2);
+      const followUps1042 = await db.referralFollowUp.count({ where: { referralId: byRef["REF-1042"].id } });
+      expect(followUps1042).toBe(2);
+      const appt = await db.clinicAppointmentReference.findFirst({ where: { referralId: byRef["REF-1042"].id } });
+      expect(appt?.specialistName).toBe("Dr. R. Patel — Cardiology");
+      // REF-1045 is urgent, referral date 10 days before the seed run:
+      // target 2 days, so it is overdue (8 days on a Dec 7 run).
+      expect(byRef["REF-1045"].status).toBe("open");
+      expect(byRef["REF-1045"].urgency).toBe("urgent");
+      const { referralSlaState } = await import("../src/lib/services/referrals");
+      expect(referralSlaState(byRef["REF-1045"]).overdue).toBe(true);
+      expect(byRef["REF-1046"].status).toBe("completed");
+      expect(byRef["REF-1046"].completedAt).not.toBeNull();
+      expect(byRef["REF-1047"].status).toBe("cancelled");
+      expect(byRef["REF-1047"].cancelReason).toBe("Referral withdrawn by the sender");
+      // The thin dermatology letter (REF-1043) stays in needs-review
+      // with no referral record — the review gate blocks creation.
+      const thinDoc = await db.document.findUnique({ where: { id: "20000000-0000-0000-0000-000000000004" }, include: { aiJobs: true } });
+      expect(thinDoc?.aiJobs.some((j) => j.status === "needs-review")).toBe(true);
+      const ref1043 = await db.clinicReferral.findFirst({ where: { documentId: "20000000-0000-0000-0000-000000000004" } });
+      expect(ref1043).toBeNull();
+      // Seeded referrals carry matching audit events (History agrees
+      // with the audit log, as for seeded tasks).
+      const events1046 = await db.auditEvent.findMany({
+        where: { entityType: "ClinicReferral", entityId: byRef["REF-1046"].id },
+        select: { action: true },
+      });
+      expect(events1046.map((e) => e.action)).toContain("referral.create");
+      expect(events1046.map((e) => e.action)).toContain("referral.complete");
     } finally {
       await db.$disconnect();
     }

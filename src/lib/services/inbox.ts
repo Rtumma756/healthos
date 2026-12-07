@@ -11,8 +11,9 @@ import type { SessionContext } from "../auth";
 import { formatCalendarDate } from "../dates";
 import { facilityIdsFor, taskScope } from "../access";
 import { hasPermission } from "../permissions";
+import { listReferrals, slaLabel } from "./referrals";
 
-export type InboxKind = "communication" | "task" | "document" | "ai-job" | "notification";
+export type InboxKind = "communication" | "task" | "document" | "ai-job" | "notification" | "referral";
 export type InboxModule = "clinic" | "ltc" | "all";
 
 export interface InboxItem {
@@ -45,6 +46,7 @@ export function relatedLinkForInboxItem(item: Pick<InboxItem, "sourceType" | "so
   if (item.sourceType === "communication") return { type: "communication", id: item.sourceId };
   if (item.sourceType === "task") return { type: "task", id: item.sourceId };
   if (item.sourceType === "ai-job" && item.documentId) return { type: "document", id: item.documentId };
+  if (item.sourceType === "referral") return { type: "referral", id: item.sourceId };
   return null;
 }
 
@@ -101,6 +103,13 @@ export async function getInboxItems(
       take: 50,
     }),
   ]);
+
+  // Phase 3 (6th kind): open referrals that need action in the
+  // viewer's facilities — no task assigned yet, or any stage SLA
+  // breached. Referrals that need no action never appear here.
+  const referrals = hasPermission(ctx.user.roles, "referrals", "read")
+    ? (await listReferrals(db, ctx, { status: "open" })).filter((r) => r.tasksTotal === 0 || r.sla.overdue)
+    : [];
 
   const items: InboxItem[] = [];
   for (const c of comms) {
@@ -183,6 +192,23 @@ export async function getInboxItems(
       sourceId: n.id,
       sourceType: "notification",
       facilityId: null,
+    });
+  }
+  for (const r of referrals) {
+    const needsTask = r.tasksTotal === 0;
+    items.push({
+      id: `ref-${r.id}`,
+      kind: "referral",
+      module: "clinic",
+      title: `Referral ${r.referenceNo} — ${r.referredTo}`,
+      summary: `${needsTask ? "No follow-up task assigned yet" : "SLA breached"} · waiting ${r.sla.waitingDays} ${r.sla.waitingDays === 1 ? "day" : "days"} · ${slaLabel(r.sla)}`,
+      facilityName: r.facilityName,
+      at: r.referralDate,
+      status: r.sla.overdue ? "Overdue" : "Needs a task",
+      href: `/app/clinics/referrals/${r.id}`,
+      sourceId: r.id,
+      sourceType: "referral",
+      facilityId: r.facilityId,
     });
   }
 

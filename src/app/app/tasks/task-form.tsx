@@ -21,6 +21,7 @@ export function TaskForm({
   initial?: {
     title?: string;
     facilityId?: string;
+    module?: string;
     relatedEntityType?: string;
     relatedEntityId?: string;
     relatedLabel?: string;
@@ -29,7 +30,7 @@ export function TaskForm({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("medium");
-  const [module, setModule] = useState("shared");
+  const [module, setModule] = useState(initial?.module ?? "shared");
   const [facilityId, setFacilityId] = useState(initial?.facilityId ?? "");
   const [assigneeId, setAssigneeId] = useState("");
   // Only people with access to the chosen facility (or an

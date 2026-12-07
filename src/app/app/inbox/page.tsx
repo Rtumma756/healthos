@@ -1,7 +1,7 @@
-// Unified inbox — Phase 2. An AGGREGATION, not a table: communication
-// events, open tasks, documents awaiting review, AI jobs needing
-// review, unread notifications. Clinic items first (Phase 0 approval
-// order). Single toolbar row (ADO pattern): search + module + kind,
+// Unified inbox — Phase 2, Phase 3 adds the referral kind. An
+// AGGREGATION, not a table: communication events, open tasks,
+// documents awaiting review, AI jobs needing review, unread
+// notifications, referrals needing action (no task yet / SLA breached).
 // count inline. Each row opens the linked record or creates a
 // follow-up task from the item.
 import Link from "next/link";
@@ -23,11 +23,13 @@ const KIND_LABEL: Record<InboxKind, string> = {
   document: "Document",
   "ai-job": "AI review",
   notification: "Notification",
+  referral: "Referral",
 };
 
 function kindPill(kind: InboxKind) {
   if (kind === "ai-job") return <StatusPill variant="warning">AI review</StatusPill>;
   if (kind === "document") return <StatusPill variant="info">Document</StatusPill>;
+  if (kind === "referral") return <StatusPill variant="warning">Referral</StatusPill>;
   if (kind === "task") return <StatusPill variant="neutral">Task</StatusPill>;
   if (kind === "communication") return <StatusPill variant="neutral">Message</StatusPill>;
   return <StatusPill variant="neutral">Notification</StatusPill>;
@@ -54,7 +56,7 @@ export default async function InboxPage({
     <div>
       <PageHeader
         title="Inbox"
-        sub="Everything waiting for attention — messages, tasks, documents to review, and AI work that needs a human — clinic first."
+        sub="Everything waiting for attention — messages, tasks, documents to review, AI work that needs a human, and referrals that need a task or are overdue — clinic first."
       />
       <ListToolbar
         searchPlaceholder="Search the inbox…"
@@ -80,6 +82,7 @@ export default async function InboxPage({
               { value: "task", label: "Tasks" },
               { value: "document", label: "Documents" },
               { value: "ai-job", label: "AI review" },
+              { value: "referral", label: "Referrals" },
               { value: "notification", label: "Notifications" },
             ],
           },

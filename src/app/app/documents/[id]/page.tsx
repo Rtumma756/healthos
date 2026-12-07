@@ -16,7 +16,7 @@ import { PersonCell } from "@/components/avatar";
 import { durationLabel } from "@/lib/format";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { ActionForm } from "@/components/action-form";
-import { confirmDocumentAction, createTaskAction, fileDocumentAction, reviewAiResultAction } from "@/lib/actions";
+import { confirmDocumentAction, createReferralAction, createTaskAction, fileDocumentAction, reviewAiResultAction } from "@/lib/actions";
 import { getEntityAuditEvents } from "@/lib/services/audit-history";
 import { listAssigneesForFacility } from "@/lib/services/assignees";
 import { LOCAL_ENGINE } from "@/lib/ai/local-engine";
@@ -99,6 +99,16 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
   );
   const pastRetention = doc.retentionUntil ? doc.retentionUntil < new Date() : false;
   const openFor = durationLabel(doc.createdAt, new Date());
+  // Phase 3: the referral-record button appears only on a verified /
+  // filed referral letter. Otherwise the page names the missing step.
+  const canCreateReferral = hasPermission(ctx.user.roles, "referrals", "create");
+  const existingReferral =
+    doc.classification === "referral"
+      ? await db.clinicReferral.findUnique({ where: { documentId: doc.id }, select: { id: true, referenceNo: true } })
+      : null;
+  const fieldByKey = (key: string) => fields.find((f) => f.key === key);
+  const letterDate = fieldByKey("date")?.correctedValue ?? fieldByKey("date")?.value ?? "";
+  const letterReference = fieldByKey("reference")?.correctedValue ?? fieldByKey("reference")?.value ?? "";
 
   return (
     <div>
@@ -230,6 +240,61 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
                   {" · "}{t.assignee ? t.assignee.name : "Needs an owner"} · {t.status}
                 </p>
               ))}
+              {existingReferral ? (
+                <p className="mt-2 text-sm">
+                  Referral: <Link href={`/app/clinics/referrals/${existingReferral.id}`} className="font-semibold text-accent">{existingReferral.referenceNo}</Link>
+                </p>
+              ) : null}
+            </Card>
+          ) : null}
+
+          {doc.classification === "referral" ? (
+            <Card className="p-4">
+              <h2 className="text-h2">Referral record</h2>
+              {existingReferral ? (
+                <p className="mt-2 text-sm">
+                  This letter already has a referral record:{" "}
+                  <Link href={`/app/clinics/referrals/${existingReferral.id}`} className="font-semibold text-accent">{existingReferral.referenceNo} →</Link>
+                </p>
+              ) : doc.status === "verified" || doc.status === "filed" ? (
+                canCreateReferral ? (
+                  <div className="mt-3">
+                    <p className="text-sm text-ink-2">
+                      This letter is verified. Create the referral record from the verified fields below — the record, its workflow link and the audit entry are created together.
+                    </p>
+                    <div className="mt-3">
+                      <ActionForm action={createReferralAction} submitLabel="Create referral record" pendingLabel="Creating…">
+                        <input type="hidden" name="documentId" value={doc.id} />
+                        <label htmlFor="ref-patient" className="mb-1 block text-xs font-semibold text-ink-2">Patient</label>
+                        <input id="ref-patient" name="patientName" defaultValue={fieldByKey("patient")?.correctedValue ?? fieldByKey("patient")?.value ?? ""} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                        <label htmlFor="ref-referredTo" className="mb-1 block text-xs font-semibold text-ink-2">Referred to (specialist + specialty)</label>
+                        <input id="ref-referredTo" name="referredTo" defaultValue={fieldByKey("referredTo")?.correctedValue ?? fieldByKey("referredTo")?.value ?? ""} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                        <label htmlFor="ref-physician" className="mb-1 block text-xs font-semibold text-ink-2">Referring physician</label>
+                        <input id="ref-physician" name="referringPhysician" defaultValue={fieldByKey("physician")?.correctedValue ?? fieldByKey("physician")?.value ?? ""} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                        <label htmlFor="ref-reason" className="mb-1 block text-xs font-semibold text-ink-2">Reason</label>
+                        <input id="ref-reason" name="reason" placeholder="Short reason from the letter" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                        <label htmlFor="ref-urgency" className="mb-1 block text-xs font-semibold text-ink-2">Urgency</label>
+                        <select id="ref-urgency" name="urgency" defaultValue="routine" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm">
+                          <option value="routine">Routine — within 14 days</option>
+                          <option value="urgent">Urgent — within 2 days</option>
+                        </select>
+                        <label htmlFor="ref-date" className="mb-1 block text-xs font-semibold text-ink-2">Referral date (on the letter)</label>
+                        <input id="ref-date" name="referralDate" defaultValue={letterDate} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                        <label htmlFor="ref-no" className="mb-1 block text-xs font-semibold text-ink-2">Reference number</label>
+                        <input id="ref-no" name="referenceNo" defaultValue={letterReference} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                        <p className="text-xs text-ink-2">Blank reference number gets a generated one (REF-&lt;year&gt;-&lt;number&gt;). A number already used in this organisation is refused.</p>
+                      </ActionForm>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-ink-2">This letter is verified and ready for a referral record — a Facility Manager or Organization Admin can create it.</p>
+                )
+              ) : (
+                <p className="mt-2 text-sm text-ink-2">
+                  Verify every extracted field first — a Facility Manager or Organization Admin can do this — before a referral record can be created from this letter.
+                  {needsReview ? " This letter is still waiting for human review." : ""}
+                </p>
+              )}
             </Card>
           ) : null}
 

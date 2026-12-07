@@ -236,7 +236,28 @@ export async function autoAdvanceInstance(
           where: { organizationId: inst.organizationId, relatedEntityType: "document", relatedEntityId: context.documentId },
           select: { id: true },
         });
-    mayAdvance = !!byInstance || !!byDocument;
+    // Phase 3: a task linked to the referral itself also satisfies
+    // the step (the instance carries context.referralId).
+    const byReferral = (context as { referralId?: string }).referralId
+      ? await tx.task.findFirst({
+          where: {
+            organizationId: inst.organizationId,
+            relatedEntityType: "referral",
+            relatedEntityId: (context as { referralId: string }).referralId,
+          },
+          select: { id: true },
+        })
+      : null;
+    mayAdvance = !!byInstance || !!byDocument || !!byReferral;
+  } else if (next.id === "follow-up-done" && (context as { referralId?: string }).referralId) {
+    // Phase 3: a recorded follow-up on the linked referral moves the
+    // instance to its last step, so the referral close gate can then
+    // complete it. Without this rule no path reaches the last step.
+    const followUp = await tx.referralFollowUp.findFirst({
+      where: { organizationId: inst.organizationId, referralId: (context as { referralId: string }).referralId },
+      select: { id: true },
+    });
+    mayAdvance = !!followUp;
   }
   if (!mayAdvance) return inst.currentStep;
   await tx.workflowInstance.update({ where: { id: inst.id }, data: { currentStep: next.id } });
@@ -273,7 +294,8 @@ export async function autoAdvanceForDocument(
 }
 
 /** Auto-advance every running instance linked to this task (via the
- *  task's related workflow, or via the task's document). */
+ *  task's related workflow, or via the task's document, or via the
+ *  task's referral — Phase 3). */
 export async function autoAdvanceForTask(
   tx: Prisma.TransactionClient,
   ctx: SessionContext,
@@ -285,6 +307,28 @@ export async function autoAdvanceForTask(
   }
   if (task.relatedEntityType === "document" && task.relatedEntityId) {
     await autoAdvanceForDocument(tx, ctx, task.organizationId, task.relatedEntityId);
+  }
+  if (task.relatedEntityType === "referral" && task.relatedEntityId) {
+    await autoAdvanceForReferral(tx, ctx, task.relatedEntityId);
+  }
+}
+
+/** Auto-advance every running instance linked to this referral
+ *  (context.referralId). Used after a referral task is created and
+ *  after a follow-up is recorded. */
+export async function autoAdvanceForReferral(
+  tx: Prisma.TransactionClient,
+  ctx: SessionContext,
+  referralId: string,
+): Promise<void> {
+  const instances = await tx.workflowInstance.findMany({
+    where: { organizationId: ctx.user.organizationId, status: "running" },
+    select: { id: true, context: true },
+  });
+  for (const inst of instances) {
+    if ((inst.context as { referralId?: string } | null)?.referralId === referralId) {
+      await autoAdvanceInstance(tx, ctx, inst.id);
+    }
   }
 }
 

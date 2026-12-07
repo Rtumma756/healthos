@@ -63,6 +63,10 @@ model Organization {
   notifications         Notification[]
   communicationEvents   CommunicationEvent[]
   auditEvents           AuditEvent[]
+  patientReferences     ClinicPatientReference[]
+  referrals             ClinicReferral[]
+  appointments          ClinicAppointmentReference[]
+  referralFollowUps     ReferralFollowUp[]
 
   @@map("organizations")
 }
@@ -88,6 +92,8 @@ model Facility {
   workflowInstances   WorkflowInstance[]
   tasks               Task[]
   communicationEvents CommunicationEvent[]
+  patientReferences   ClinicPatientReference[]
+  referrals           ClinicReferral[]
 
   @@unique([organizationId, name])
   @@index([organizationId])
@@ -159,6 +165,10 @@ model User {
   aiResultsReviewed  AiProcessingResult[] @relation("AiReviewer")
   workflowsStarted   WorkflowInstance[]  @relation("WorkflowStarter")
   communicationsRecorded CommunicationEvent[] @relation("CommunicationRecorder")
+  referralsCreated   ClinicReferral[]    @relation("ReferralCreator")
+  referralsCompleted ClinicReferral[]    @relation("ReferralCompleter")
+  followUpsRecorded  ReferralFollowUp[]  @relation("FollowUpRecorder")
+  appointmentsCreated ClinicAppointmentReference[] @relation("AppointmentCreator")
 
   @@index([organizationId])
   @@map("users")
@@ -347,6 +357,7 @@ model Document {
 
   versions DocumentVersion[]
   aiJobs   AiProcessingJob[]
+  referrals ClinicReferral[]
 
   @@index([organizationId])
   @@index([facilityId])
@@ -451,6 +462,8 @@ model WorkflowInstance {
   finishedAt     DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  referrals ClinicReferral[]
 
   @@index([organizationId])
   @@index([templateId])
@@ -583,4 +596,111 @@ model AuditEvent {
   @@index([actorId])
   @@index([createdAt])
   @@map("audit_events")
+}
+
+// ---------- Clinic workflow — Phase 3 ----------
+// Referral records are ADMIN coordination, not a clinical chart:
+// HealthOS is never the authoritative clinical record (PHIPA-GATES.md).
+// A ClinicPatientReference is a reference to a person in the source
+// system, never the chart itself: name + age only, no date of birth,
+// no health-card / chart number (spec §9 Q7 default).
+
+model ClinicPatientReference {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId     String?  @db.Uuid
+  facility       Facility? @relation(fields: [facilityId], references: [id], onDelete: SetNull)
+  displayName    String
+  ageYears       Int?
+  externalId     String?
+  provenance     Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  referrals ClinicReferral[]
+
+  @@index([organizationId])
+  @@index([facilityId])
+  @@map("clinic_patient_references")
+}
+
+model ClinicReferral {
+  id                 String   @id @default(uuid()) @db.Uuid
+  organizationId     String   @db.Uuid
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId         String   @db.Uuid
+  facility           Facility @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  referenceNo        String
+  patientReferenceId String   @db.Uuid
+  patientReference   ClinicPatientReference @relation(fields: [patientReferenceId], references: [id], onDelete: Restrict)
+  documentId         String   @unique @db.Uuid
+  document           Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  workflowInstanceId String?  @db.Uuid
+  workflowInstance   WorkflowInstance? @relation(fields: [workflowInstanceId], references: [id], onDelete: SetNull)
+  referredTo         String
+  referringPhysician String
+  reason             String
+  urgency            String   @default("routine") // routine | urgent
+  referralDate       DateTime // date-only (UTC midnight of the letter's date)
+  targetDate         DateTime // date-only: referralDate + 14 days (routine) / + 2 days (urgent)
+  status             String   @default("open") // open | completed | cancelled
+  stageEnteredAt     DateTime @default(now()) // SLA clock starts here
+  completedAt        DateTime?
+  completedById      String?  @db.Uuid
+  completedBy        User?    @relation("ReferralCompleter", fields: [completedById], references: [id], onDelete: SetNull)
+  cancelledAt        DateTime?
+  cancelReason       String?
+  createdById        String?  @db.Uuid
+  createdBy          User?    @relation("ReferralCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  followUps    ReferralFollowUp[]
+  appointments ClinicAppointmentReference[]
+
+  @@unique([organizationId, referenceNo])
+  @@index([organizationId])
+  @@index([facilityId])
+  @@index([status])
+  @@index([referralDate])
+  @@map("clinic_referrals")
+}
+
+model ClinicAppointmentReference {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  referralId     String   @db.Uuid
+  referral       ClinicReferral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  specialistName String
+  scheduledAt    DateTime
+  location       String?
+  status         String   @default("booked") // booked | completed | cancelled | no-show (admin-recorded only)
+  createdById    String?  @db.Uuid
+  createdBy      User?    @relation("AppointmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([referralId])
+  @@map("clinic_appointment_references")
+}
+
+model ReferralFollowUp {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  referralId     String   @db.Uuid
+  referral       ClinicReferral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  type           String // fixed list in src/lib/services/referrals.ts
+  note           String
+  recordedById   String?  @db.Uuid
+  recordedBy     User?    @relation("FollowUpRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  at             DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([referralId, at])
+  @@map("referral_follow_ups")
 }

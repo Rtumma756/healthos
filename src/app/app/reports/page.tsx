@@ -1,0 +1,173 @@
+// Operational reporting — Phase 3 (clinic section; LTC lands in
+// Phase 4). Every figure is DERIVED on read from referral / task /
+// follow-up rows — no stored totals — and every figure links to the
+// filtered list it came from. Period: This week / This month / All
+// time (default This month). Header carries "Figures as of <Toronto
+// time>". A figure with zero rows shows 0 and links to an empty
+// filtered list — never a missing card.
+import Link from "next/link";
+import { requireSession } from "@/lib/session";
+import { getDb } from "@/lib/db";
+import { hasPermission } from "@/lib/permissions";
+import { Card, EmptyState, PageHeader } from "@/components/ui";
+import { PersonCell } from "@/components/avatar";
+import { formatCalendarDate, formatDateTime } from "@/lib/dates";
+import { clinicReportFigures } from "@/lib/services/referrals";
+
+export const dynamic = "force-dynamic";
+
+function Figure({ label, value, href, hint }: { label: string; value: string; href: string; hint?: string }) {
+  return (
+    <Link href={href} className="block rounded-lg border border-border bg-white p-4 shadow-card hover:border-accent">
+      <p className="text-sm text-ink-2">{label}</p>
+      <p className="mt-1 text-2xl font-bold text-ink">{value}</p>
+      {hint ? <p className="mt-1 text-xs text-ink-2">{hint}</p> : null}
+      <p className="mt-2 text-sm font-semibold text-accent">See the list →</p>
+    </Link>
+  );
+}
+
+export default async function ReportsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ module?: string; period?: string }>;
+}) {
+  const ctx = await requireSession();
+  const db = getDb();
+  const params = (await searchParams) ?? {};
+  const module = params.module === "ltc" ? "ltc" : "clinic";
+  const period = ["week", "all"].includes(params.period ?? "") ? params.period! : "month";
+  const periodLabel = period === "week" ? "This week" : period === "all" ? "All time" : "This month";
+  const canRead = hasPermission(ctx.user.roles, "referrals", "read");
+  if (!canRead) {
+    return <EmptyState title="You cannot view reports" body="Your role does not allow reading referrals. Ask your Organization Admin if you need access." />;
+  }
+  const now = new Date();
+  const figures = module === "clinic" ? await clinicReportFigures(db, ctx, period, now) : null;
+
+  return (
+    <div>
+      <PageHeader
+        title="Operational reports"
+        sub={`Figures as of ${formatDateTime(now)} · ${periodLabel}${figures?.from ? ` · from ${formatCalendarDate(figures.from)}` : ""}`}
+        action={<Link href="/app/clinics" className="text-sm font-semibold text-accent">← Clinic Operations</Link>}
+      />
+      <div className="mb-4 flex gap-2" role="tablist" aria-label="Module">
+        <Link
+          href="/app/reports?module=clinic&period=month"
+          className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${module === "clinic" ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
+        >
+          Clinic
+        </Link>
+        <Link
+          href="/app/reports?module=ltc&period=month"
+          className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${module === "ltc" ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
+        >
+          LTC
+        </Link>
+      </div>
+      <div className="mb-4 flex flex-wrap gap-2" aria-label="Period">
+        {([
+          ["week", "This week"],
+          ["month", "This month"],
+          ["all", "All time"],
+        ] as const).map(([value, label]) => (
+          <Link
+            key={value}
+            href={`/app/reports?module=${module}&period=${value}`}
+            className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${period === value ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
+          >
+            {label}
+          </Link>
+        ))}
+      </div>
+
+      {module === "ltc" ? (
+        <EmptyState
+          title="LTC reporting — not built yet (Phase 4)"
+          body="Operational reporting for long-term care — observations, handovers and care tasks — lands in Phase 4. The clinic section is live now."
+          action={<Link href="/app/reports?module=clinic&period=month" className="font-semibold text-accent">See clinic reports →</Link>}
+        />
+      ) : figures ? (
+        <div className="space-y-4">
+          <div className="grid gap-3 min-[600px]:grid-cols-2 min-[840px]:grid-cols-3">
+            <Figure label="Referrals received" value={String(figures.received)} href={`/app/clinics?status=all&period=${period}`} hint={periodLabel} />
+            <Figure label="Referrals completed" value={String(figures.completed)} href={`/app/clinics?status=completed&period=${period}`} hint={periodLabel} />
+            <Figure label="Referrals cancelled" value={String(figures.cancelled)} href={`/app/clinics?status=cancelled&period=${period}`} hint="Counted separately — never folded into completed" />
+            <Figure label="Open referrals now" value={String(figures.openNow)} href="/app/clinics?status=open" hint="Right now, all time" />
+            <Figure label="Overdue referrals now" value={String(figures.overdueNow)} href="/app/clinics?status=open&sla=overdue" hint="Open and past the target date" />
+            <Figure
+              label="% completed within SLA"
+              value={figures.pctWithinSla == null ? "—" : `${figures.pctWithinSla}%`}
+              href={`/app/clinics?status=completed&period=${period}`}
+              hint={figures.pctWithinSla == null ? `No referrals completed ${periodLabel.toLowerCase()}` : `Completed by the target date, ${periodLabel.toLowerCase()}`}
+            />
+            <Figure
+              label="Median days received → completed"
+              value={figures.medianDays == null ? "—" : `${figures.medianDays} ${figures.medianDays === 1 ? "day" : "days"}`}
+              href={`/app/clinics?status=completed&period=${period}`}
+              hint={figures.medianDays == null ? `No referrals completed ${periodLabel.toLowerCase()}` : periodLabel}
+            />
+            <Figure label="Follow-ups recorded" value={String(figures.followUps)} href="#followups" hint={`${periodLabel} — listed below`} />
+            <Figure label="Referral tasks done" value={String(figures.tasksDone)} href="/app/tasks?module=clinic&related=referral&status=done" hint="All time" />
+            <Figure label="Referral tasks open" value={String(figures.tasksOpen)} href="/app/tasks?module=clinic&related=referral&status=notdone" hint="Open or in progress, all time" />
+          </div>
+
+          <Card className="p-4">
+            <h2 className="text-h2">By facility</h2>
+            {figures.byFacility.length === 0 ? (
+              <p className="mt-2 text-sm text-ink-2">No facilities with referrals yet.</p>
+            ) : (
+              <table className="hos-responsive mt-2 w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-ink-3">
+                    <th className="py-2 pr-2 font-semibold">Facility</th>
+                    <th className="py-2 pr-2 font-semibold">Received</th>
+                    <th className="py-2 pr-2 font-semibold">Completed</th>
+                    <th className="py-2 pr-2 font-semibold">Cancelled</th>
+                    <th className="py-2 pr-2 font-semibold">Open</th>
+                    <th className="py-2 font-semibold">Overdue</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {figures.byFacility.map((f) => (
+                    <tr key={f.facilityId} className="border-b border-border last:border-0">
+                      <td data-label="Facility" className="py-2 pr-2 font-semibold">
+                        <Link href={`/app/clinics?facility=${f.facilityId}&period=${period}`} className="text-accent">{f.facilityName}</Link>
+                      </td>
+                      <td data-label="Received" className="py-2 pr-2">{f.received}</td>
+                      <td data-label="Completed" className="py-2 pr-2">{f.completed}</td>
+                      <td data-label="Cancelled" className="py-2 pr-2">{f.cancelled}</td>
+                      <td data-label="Open" className="py-2 pr-2">{f.openNow}</td>
+                      <td data-label="Overdue" className="py-2">{f.overdueNow}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className="mt-3 text-sm text-ink-2">Every figure is worked out from the referral, task and follow-up records when this page loads — nothing is stored. Cancelled referrals are never counted as completed.</p>
+          </Card>
+
+          <Card className="p-4" id="followups">
+            <h2 className="text-h2">Follow-ups recorded — {figures.followUps} ({periodLabel})</h2>
+            {figures.followUpRows.length === 0 ? (
+              <p className="mt-2 text-sm text-ink-2">No follow-ups recorded in this period.</p>
+            ) : (
+              <ol className="mt-3 space-y-3">
+                {figures.followUpRows.map((f) => (
+                  <li key={f.id} className="border-l-2 border-accent pl-3 text-sm">
+                    <p className="font-semibold">
+                      {f.type} · <Link href={`/app/clinics/referrals/${f.referralId}`} className="text-accent">{f.referenceNo}</Link>
+                    </p>
+                    <p>{f.note}</p>
+                    <p className="text-ink-2"><PersonCell name={f.recordedByName} size={22} /> · {formatDateTime(f.at)}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Card>
+        </div>
+      ) : null}
+    </div>
+  );
+}

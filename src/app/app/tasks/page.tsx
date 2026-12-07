@@ -20,14 +20,18 @@ export { priorityPill, taskPill } from "@/components/task-pill";
 export default async function TasksPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ status?: string; q?: string; facility?: string }>;
+  searchParams?: Promise<{ status?: string; q?: string; facility?: string; module?: string; related?: string }>;
 }) {
   const ctx = await requireSession();
   const db = getDb();
   const allowed = await facilityIdsFor(db, ctx);
   const params = (await searchParams) ?? {};
   const statusFilter =
-    params.status && ["open", "in-progress", "done"].includes(params.status) ? params.status : "";
+    params.status && ["open", "in-progress", "done", "notdone"].includes(params.status) ? params.status : "";
+  const moduleFilter = ["clinic", "ltc", "shared"].includes(params.module ?? "") ? params.module! : "";
+  const relatedFilter = ["document", "task", "workflow", "communication", "referral"].includes(params.related ?? "")
+    ? params.related!
+    : "";
   const q = (params.q ?? "").trim();
   const facilityFilter =
     params.facility && allowed.includes(params.facility) ? params.facility : "";
@@ -37,7 +41,9 @@ export default async function TasksPage({
     db.task.findMany({
       where: {
         ...scope,
-        ...(statusFilter ? { status: statusFilter } : {}),
+        ...(statusFilter === "notdone" ? { status: { not: "done" } } : statusFilter ? { status: statusFilter } : {}),
+        ...(moduleFilter ? { module: moduleFilter } : {}),
+        ...(relatedFilter ? { relatedEntityType: relatedFilter } : {}),
         ...(facilityFilter ? { facilityId: facilityFilter } : {}),
         ...(q ? { title: { contains: q, mode: "insensitive" } } : {}),
       },
@@ -50,7 +56,7 @@ export default async function TasksPage({
     }),
   ]);
   const canCreate = hasPermission(ctx.user.roles, "tasks", "create");
-  const filtered = statusFilter || q || facilityFilter;
+  const filtered = statusFilter || q || facilityFilter || moduleFilter || relatedFilter;
 
   return (
     <div>
@@ -71,6 +77,31 @@ export default async function TasksPage({
               { value: "open", label: "Open" },
               { value: "in-progress", label: "In progress" },
               { value: "done", label: "Done" },
+              { value: "notdone", label: "Not done" },
+            ],
+          },
+          {
+            name: "module",
+            label: "Module",
+            value: moduleFilter,
+            options: [
+              { value: "", label: "All modules" },
+              { value: "clinic", label: "Clinic" },
+              { value: "ltc", label: "LTC" },
+              { value: "shared", label: "Shared" },
+            ],
+          },
+          {
+            name: "related",
+            label: "Linked to",
+            value: relatedFilter,
+            options: [
+              { value: "", label: "Anything" },
+              { value: "referral", label: "A referral" },
+              { value: "document", label: "A document" },
+              { value: "workflow", label: "A workflow" },
+              { value: "task", label: "A task" },
+              { value: "communication", label: "A message" },
             ],
           },
           {
