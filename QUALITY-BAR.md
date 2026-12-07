@@ -55,6 +55,7 @@ Current status (Phase 1, Dec 6, 2026 — builder self-test; independent QA + liv
 ## Known limitations (Phase 1)
 
 - No hosted database yet (needs a browser dashboard step — see HOSTED-DB-WIRING.md). The Vercel deployment cannot sign in or show organisation data until one is connected. Wiring note: `HOSTED-DB-WIRING.md`. No production deploy until the hosted DB exists.
+- No Vercel project yet (Dec 6, ~7:10 p.m.): `create_git_project` failed — the team's GitHub integration is not installed/scoped to the new `healthos` repo. Dashboard step (install/extend the Vercel GitHub app for `Rtumma756` to include `healthos`), then re-run the command in HOSTED-DB-WIRING.md. No plain project was created as a workaround, so the name stays free.
 - Supabase Auth + native TOTP MFA adapter is written but NOT verified against a live Supabase project (no CLI/token in this environment; Docker unavailable so no local `supabase start`). The live auth path is the local server auth; the Supabase path activates only with `AUTH_PROVIDER=supabase` + hosted credentials.
 - Supabase MFA has NO native backup codes. In Supabase mode, MFA recovery is an admin action (unenrol so the user can re-enrol); the local path's single-use backup codes do not carry over.
 - MFA enrolment requires an authenticator app; there is no self-service MFA reset (Organization Admin resets it).
