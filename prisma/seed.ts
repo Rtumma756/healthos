@@ -29,6 +29,15 @@ const DEMO_USERS: { name: string; email: string; role: RoleName; facilities: str
   { name: "Amara Osei", email: "admin@maple-grove.demo", role: "Organization Admin", facilities: ["Maple Grove LTC", "Riverside Clinic"] },
   { name: "Daniel Chen", email: "manager@maple-grove.demo", role: "Facility Manager", facilities: ["Maple Grove LTC"] },
   { name: "Dr. Priya Nair", email: "clinician@maple-grove.demo", role: "Clinician", facilities: ["Riverside Clinic"] },
+  // Addition 1 (Dec 7 fix round): second Clinician, UNENROLLED by
+  // design — the live upload flow needs a sign-inable account with
+  // documents.create, and admin/manager/clinician/reception/carestaff
+  // are all MFA-enrolled with secrets not retained. Clinician (not a
+  // second Reception) because the seeded documents live at Riverside
+  // Clinic and a second clinician is the natural uploader of clinical
+  // documents; the clinic already has its receptionist (Liam
+  // Tremblay). Holds documents.create only (no update) per the matrix.
+  { name: "Dr. Arjun Mehta", email: "clinician2@maple-grove.demo", role: "Clinician", facilities: ["Riverside Clinic"] },
   { name: "Sofia Marino", email: "carestaff@maple-grove.demo", role: "Care Staff", facilities: ["Maple Grove LTC"] },
   { name: "Liam Tremblay", email: "reception@maple-grove.demo", role: "Reception", facilities: ["Riverside Clinic"] },
   { name: "Grace Adeyemi", email: "auditor@maple-grove.demo", role: "Auditor", facilities: ["Maple Grove LTC", "Riverside Clinic"] },
@@ -344,7 +353,7 @@ async function main(): Promise<void> {
     workflowInstances: await db.workflowInstance.count({ where: { organizationId: org.id } }),
   };
   const chain = await verifyAuditChain(db, org.id);
-  const expected = { orgs: 1, facilities: 2, locations: 4, departments: 4, users: 6, roles: 6, tasks: 5, taskEvents: 10, notifications: 4, templates: 2, communications: 4, documents: 3, aiJobs: 6, workflowInstances: 1 };
+  const expected = { orgs: 1, facilities: 2, locations: 4, departments: 4, users: 7, roles: 6, tasks: 5, taskEvents: 10, notifications: 4, templates: 2, communications: 4, documents: 3, aiJobs: 6, workflowInstances: 1 };
   // Tasks / task events are ">=" not "===": the seed never deletes
   // tasks, so a user-created task (e.g. the live-UAT "UAT check Phase
   // 2" task on hosted) survives the re-seed and adds its own rows.

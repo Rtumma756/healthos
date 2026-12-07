@@ -25,19 +25,23 @@ died after a VM/runtime restart, restart it first (step 1).
 - WIPES and recreates, org-scoped: notifications, communication
   events, facilities (+ locations/departments), roles (+ permissions),
   memberships, facility access, sessions, MFA backup codes.
-- Upserts by email: the 6 demo users — **names ARE updated on
+- Upserts by email: the 7 demo users — **names ARE updated on
   conflict** (`prisma/seed.ts`, user upsert `update: { name, ... }`).
   So the re-seed corrects the three wrong names to the seed file:
   `manager@maple-grove.demo` → Daniel Chen, `carestaff@maple-grove.demo`
   → Sofia Marino, `auditor@maple-grove.demo` → Grace Adeyemi.
+  The 7th user is NEW in this round: `clinician2@maple-grove.demo`
+  (Dr. Arjun Mehta, second Clinician, Riverside Clinic) — unenrolled
+  by design, the account for the live upload verification (step 5).
+  It does NOT exist on hosted until this re-seed runs.
 - NEVER deletes: the org, audit events, tasks, or users. The live UAT
   task "UAT check Phase 2" (created Dec 7 ~1:25 p.m. EST by
   reception@maple-grove.demo) SURVIVES the re-seed — step 4 verifies it.
 - Resets MFA enrolment for all demo users (`mfaEnabled: false`,
   secret cleared, sessions + backup codes wiped). Reception enrolled
   MFA during the Dec 7 UAT — that enrolment WILL be lost. The re-check
-  UAT must re-enrol or sign in as an unenrolled user (carestaff or
-  auditor).
+  UAT must re-enrol or sign in as an unenrolled user — the fresh
+  `clinician2@maple-grove.demo` is unenrolled by design (step 5).
 - Writes audit events for the seeded tasks' lifecycle (fix-round
   change), so a seeded task's Audit history agrees with its History.
 
@@ -101,7 +105,7 @@ Expected output (the reconcile line — counts must match exactly, except
 tasks/history, which are higher on hosted because the UAT task survives):
 
 ```
-Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 6 users · 6 roles (115 permissions) · 6 tasks (11 history events) · 4 notifications · 2 workflow templates · 4 communication events · 3 documents (6 AI jobs) · 1 workflow instance · audit chain OK.
+Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 7 users · 6 roles (115 permissions) · 6 tasks (11 history events) · 4 notifications · 2 workflow templates · 4 communication events · 3 documents (6 AI jobs) · 1 workflow instance · audit chain OK.
 ```
 
 Notes on the numbers: **6 tasks (11 history events)**, not 5 (10) —
@@ -130,6 +134,10 @@ Check `/tmp/healthos-hosted-after.txt` shows:
 - Users: **Daniel Chen** (manager@), **Sofia Marino** (carestaff@),
   **Grace Adeyemi** (auditor@) — the three names now match
   `prisma/seed.ts`. Amara Osei, Dr. Priya Nair, Liam Tremblay unchanged.
+  **7 users total**, including the new **Dr. Arjun Mehta**
+  (`clinician2@maple-grove.demo`, Clinician, Riverside Clinic,
+  MFA off). The hosted-check query now also shows each user's role
+  and MFA status — the exact columns the Organizations page renders.
 - Tasks: 6 rows, **including "UAT check Phase 2"** (proves the seed
   did not delete it).
 - Documents: 3 (Referral letter — cardiology; Lab summary — CBC;
@@ -152,7 +160,17 @@ Check `/tmp/healthos-hosted-after.txt` shows:
 - Timestamps show Toronto time (a task created 1:25 p.m. EST reads
   1:25 p.m., not 6:25 p.m.).
 - Reception's MFA enrolment from the Dec 7 UAT is gone — re-enrol, or
-  use carestaff / auditor (unenrolled).
+  use the fresh `clinician2@maple-grove.demo` (unenrolled by design).
+- **Live upload verification (Addition 1 — needs the bucket + keys,
+  now set, and this re-seed):** sign in as
+  `clinician2@maple-grove.demo` with the demo password → forced MFA
+  enrolment (TOTP) → `/app/documents/new` shows the upload FORM
+  (not the "Your role does not allow creating documents" denial) →
+  upload a small `.txt` file at Riverside Clinic → confirm Storage →
+  `documents` bucket shows `<orgId>/<documentId>/v1` → open the
+  document detail page and confirm it shows the sha256, the retention
+  date, and the storage path. The detail page's review loop is still
+  admin/manager-only (clinician2 can upload, not verify/file).
 
 ## 6. How the wrong names got there (fix 6 finding)
 
@@ -162,6 +180,22 @@ Check `/tmp/healthos-hosted-after.txt` shows:
   Chen / Grace Adeyemi / Sofia Marino).
 - The app has NO user-name edit surface (the Organizations page is
   read-only for people), so they were not changed in the UI.
+- **Addition 2 (Dec 7 fix round) — the code is NOT the culprit.**
+  `src/app/app/organizations/page.tsx` reads `db.user.findMany`
+  (org-scoped, ordered by name) and renders `PersonCell name={u.name}`
+  — the name string verbatim plus an avatar derived from it. The only
+  other columns shown are `user.email`, the role name via
+  `userRoles → role`, and `mfaEnabled`. `Membership` carries no name
+  field, and there is no join, mapping, or display-name override
+  anywhere on the path. The page (force-dynamic, no cache) can only
+  show a name that is literally in `users.name` at render time — so
+  "Sofia Rossi" was a DATA issue: the hosted row held that name when
+  the UAT looked. The sign-in display reads the same row, so the two
+  observations at different times imply the row changed between them.
+  No code fix was needed or made; the re-seed's upsert corrects the
+  row. `scripts/hosted-check.sql` now selects name + email + role +
+  MFA status (the page's exact sources) so the post-seed check proves
+  the correction; the DB half is still owed (same password blocker).
 - The only remaining route is a seed run from an uncommitted seed
   variant (or a direct DB edit) during the Dec 7 morning hosted
   setup. No code change can prevent a recurrence from that route;

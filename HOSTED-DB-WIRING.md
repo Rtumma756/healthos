@@ -55,11 +55,12 @@ DATABASE_URL=<direct URI, port 5432, redacted>
 
 The seed is idempotent (it upserts the Maple Grove Care Group demo
 tenant) and self-checks: it must print `Seed reconciles.` — 1 org ·
-2 facilities · 4 locations · 4 departments · 6 users · 6 roles
+2 facilities · 4 locations · 4 departments · 7 users · 6 roles
 (115 permissions) · 5 tasks (10 history events) · 4 notifications ·
 2 workflow templates · 4 communication events · 3 documents (6 AI jobs)
 · 1 workflow instance · audit chain OK. If it fails, do NOT point the
-live app at the database.
+live app at the database. (The 7th user, `clinician2@maple-grove.demo`,
+is new in the Dec 7 fix round — see HOSTED-SEED-RUNBOOK.md.)
 
 ## 3. Set environment variables on the Vercel project (production)
 
@@ -105,6 +106,12 @@ anywhere. In the Supabase dashboard, same project:
 4. Redeploy once (Deployments → ⋯ → Redeploy) so the new variables take
    effect, then open the live app → Documents → Upload a document and
    confirm the form appears (it is hidden until the keys are set).
+   **DONE Dec 7:** bucket created, keys set, production redeploy
+   READY (verified directly against the Storage API, HTTP 200). Sign
+   in as the fresh `clinician2@maple-grove.demo` (exists on hosted
+   only after the Phase 2 re-seed — HOSTED-SEED-RUNBOOK.md) to verify
+   the upload end to end; admin/manager/clinician are all
+   MFA-enrolled with secrets not retained.
 5. Verify the bucket path: after one upload, Storage → `documents`
    should show `<orgId>/<documentId>/v1`. The document detail page shows
    the same path, the sha256, and the retention date.
