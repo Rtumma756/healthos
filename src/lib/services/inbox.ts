@@ -12,8 +12,10 @@ import { formatCalendarDate } from "../dates";
 import { facilityIdsFor, taskScope } from "../access";
 import { hasPermission } from "../permissions";
 import { listReferrals, slaLabel } from "./referrals";
+import { listObservations } from "./observations";
+import { listHandovers } from "./handovers";
 
-export type InboxKind = "communication" | "task" | "document" | "ai-job" | "notification" | "referral";
+export type InboxKind = "communication" | "task" | "document" | "ai-job" | "notification" | "referral" | "observation" | "handover";
 export type InboxModule = "clinic" | "ltc" | "all";
 
 export interface InboxItem {
@@ -47,6 +49,8 @@ export function relatedLinkForInboxItem(item: Pick<InboxItem, "sourceType" | "so
   if (item.sourceType === "task") return { type: "task", id: item.sourceId };
   if (item.sourceType === "ai-job" && item.documentId) return { type: "document", id: item.documentId };
   if (item.sourceType === "referral") return { type: "referral", id: item.sourceId };
+  if (item.sourceType === "observation") return { type: "observation", id: item.sourceId };
+  if (item.sourceType === "handover") return { type: "handover", id: item.sourceId };
   return null;
 }
 
@@ -109,6 +113,40 @@ export async function getInboxItems(
   // breached. Referrals that need no action never appear here.
   const referrals = hasPermission(ctx.user.roles, "referrals", "read")
     ? (await listReferrals(db, ctx, { status: "open" })).filter((r) => r.tasksTotal === 0 || r.sla.overdue)
+    : [];
+
+  // Phase 4 (7th + 8th kinds): observations needing action in the
+  // viewer's facilities — flagged and unreviewed, or fall-flagged,
+  // or with a linked task overdue — and compiled handovers awaiting
+  // acknowledgement/signature. Items that need no action never
+  // appear here.
+  const now = new Date();
+  const observations = hasPermission(ctx.user.roles, "observations", "read")
+    ? await listObservations(db, ctx, {})
+    : [];
+  const obsWithOpenTasks = observations.filter((o) => o.status !== "closed" && o.tasksTotal > o.tasksDone);
+  let obsOverdueIds = new Set<string>();
+  if (obsWithOpenTasks.length > 0) {
+    const openTasks = await db.task.findMany({
+      where: {
+        organizationId: orgId,
+        relatedEntityType: "observation",
+        relatedEntityId: { in: obsWithOpenTasks.map((o) => o.id) },
+        status: { not: "done" },
+        dueAt: { lt: now },
+      },
+      select: { relatedEntityId: true },
+    });
+    obsOverdueIds = new Set(openTasks.map((t) => t.relatedEntityId!));
+  }
+  const observationItems = observations.filter((o) => {
+    if (o.status === "recorded" && o.flags.length > 0) return true; // flagged + unreviewed
+    if (o.status !== "closed" && o.flags.includes("Fall")) return true; // fall-flagged, still open
+    if (obsOverdueIds.has(o.id)) return true; // a linked task is overdue
+    return false;
+  });
+  const handovers = hasPermission(ctx.user.roles, "handovers", "read")
+    ? (await listHandovers(db, ctx, { status: "compiled" })).filter((h) => !h.derived && h.id)
     : [];
 
   const items: InboxItem[] = [];
@@ -209,6 +247,40 @@ export async function getInboxItems(
       sourceId: r.id,
       sourceType: "referral",
       facilityId: r.facilityId,
+    });
+  }
+  for (const o of observationItems) {
+    const fall = o.flags.includes("Fall");
+    const overdueTask = obsOverdueIds.has(o.id);
+    items.push({
+      id: `obs-${o.id}`,
+      kind: "observation",
+      module: "ltc",
+      title: `Observation — ${o.residentName}${o.roomLabel ? ` (${o.roomLabel})` : ""}`,
+      summary: `${fall ? "Fall flag · " : ""}${o.flags.length > 0 ? `Flags: ${o.flags.join(", ")} · ` : ""}${o.status === "recorded" ? "Waiting for review" : overdueTask ? "A linked task is overdue" : "Needs attention"} · recorded ${formatCalendarDate(o.recordedAt)}`,
+      facilityName: o.facilityName,
+      at: o.recordedAt,
+      status: o.review.overdue ? "Overdue review" : fall ? "Fall flag" : "Needs review",
+      href: `/app/ltc/observations/${o.id}`,
+      sourceId: o.id,
+      sourceType: "observation",
+      facilityId: o.facilityId,
+    });
+  }
+  for (const h of handovers) {
+    items.push({
+      id: `hov-${h.id}`,
+      kind: "handover",
+      module: "ltc",
+      title: `Handover — ${h.facilityName} · ${h.outgoingShift} → ${h.incomingShift}`,
+      summary: `Compiled, ${h.acknowledgedCount} of 5 items acknowledged · ${h.escalationsCount} ${h.escalationsCount === 1 ? "escalation" : "escalations"} · ${h.carriedTasksCount} carried-over ${h.carriedTasksCount === 1 ? "task" : "tasks"}`,
+      facilityName: h.facilityName,
+      at: h.boundaryAt,
+      status: "Waiting for signature",
+      href: `/app/ltc/handovers/${h.id}`,
+      sourceId: h.id!,
+      sourceType: "handover",
+      facilityId: h.facilityId,
     });
   }
 

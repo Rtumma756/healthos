@@ -29,7 +29,7 @@ export default async function TasksPage({
   const statusFilter =
     params.status && ["open", "in-progress", "done", "notdone"].includes(params.status) ? params.status : "";
   const moduleFilter = ["clinic", "ltc", "shared"].includes(params.module ?? "") ? params.module! : "";
-  const relatedFilter = ["document", "task", "workflow", "communication", "referral"].includes(params.related ?? "")
+  const relatedFilter = ["document", "task", "workflow", "communication", "referral", "observation", "handover"].includes(params.related ?? "")
     ? params.related!
     : "";
   const q = (params.q ?? "").trim();
@@ -98,6 +98,8 @@ export default async function TasksPage({
             options: [
               { value: "", label: "Anything" },
               { value: "referral", label: "A referral" },
+              { value: "observation", label: "An observation" },
+              { value: "handover", label: "A handover" },
               { value: "document", label: "A document" },
               { value: "workflow", label: "A workflow" },
               { value: "task", label: "A task" },

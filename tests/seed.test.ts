@@ -13,7 +13,7 @@ function runSeed(): string {
 describe("demo tenant seeder", () => {
   it("reconciles on consecutive runs", { timeout: 120000 }, () => {
     const first = runSeed();
-    expect(first).toMatch(/Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 7 users · 6 roles \(125 permissions\) · 16 tasks \(33 history events\) · 9 notifications · 2 workflow templates · 4 communication events · 8 documents \(16 AI jobs\) · 5 workflow instances · 5 referrals \(5 follow-ups, 1 appointment\) · audit chain OK/);
+    expect(first).toMatch(/Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 7 users · 6 roles \(151 permissions\) · 20 tasks \(41 history events\) · 11 notifications · 2 workflow templates · 4 communication events · 8 documents \(16 AI jobs\) · 11 workflow instances · 5 referrals \(5 follow-ups, 1 appointment\) · 6 observations · 3 handovers · 4 residents · audit chain OK/);
     const second = runSeed();
     expect(second).toMatch(/Seed reconciles:/);
     expect(second).toMatch(/audit chain OK/);
@@ -140,6 +140,82 @@ describe("demo tenant seeder", () => {
       });
       expect(events1046.map((e) => e.action)).toContain("referral.create");
       expect(events1046.map((e) => e.action)).toContain("referral.complete");
+    } finally {
+      await db.$disconnect();
+    }
+  });
+  // Phase 4: six seeded observations across every stage, three
+  // handovers (signed / compiled-unsigned / draft), four residents.
+  it("seeds six LTC observations and three handovers across stages", { timeout: 120000 }, async () => {
+    runSeed();
+    const db = new PrismaClient({ datasources: { db: { url: process.env.TEST_DATABASE_URL } } });
+    try {
+      const org = await db.organization.findFirst({ where: { name: "Maple Grove Care Group" }, select: { id: true } });
+      const residents = await db.ltcResidentReference.findMany({
+        where: { organizationId: org!.id },
+        orderBy: { displayName: "asc" },
+        select: { displayName: true, roomLabel: true },
+      });
+      expect(residents.map((r) => r.displayName)).toEqual(["Harold Bennett", "James Whitfield", "Margaret Ellis", "Susan Okafor"]);
+      expect(residents.find((r) => r.displayName === "Harold Bennett")?.roomLabel).toBe("Room 214");
+      const observations = await db.ltcObservation.findMany({
+        where: { organizationId: org!.id },
+        include: { residentReference: true },
+        orderBy: { recordedAt: "asc" },
+      });
+      expect(observations).toHaveLength(6);
+      const byResident = (name: string) => observations.filter((o) => o.residentReference.displayName === name);
+      const fall = byResident("Harold Bennett").find((o) => o.flags.includes("Fall"));
+      expect(fall).toBeDefined();
+      expect(fall!.attentionLevel).toBe("escalated");
+      expect(fall!.status).toBe("reviewed");
+      const fallTasks = await db.task.findMany({ where: { relatedEntityType: "observation", relatedEntityId: fall!.id } });
+      expect(fallTasks).toHaveLength(2);
+      expect(fallTasks.filter((t) => t.status === "done")).toHaveLength(1);
+      const unreviewed = observations.filter((o) => o.status === "recorded");
+      expect(unreviewed).toHaveLength(1);
+      expect(unreviewed[0].flags).toContain("Mobility change");
+      const closed = observations.filter((o) => o.status === "closed");
+      expect(closed).toHaveLength(2);
+      const routine = byResident("James Whitfield")[0];
+      expect(routine.flags).toEqual([]);
+      expect(routine.status).toBe("closed");
+      // Reviewed observations keep version 1 (the record as reviewed);
+      // the routine one was never manager-reviewed, so it has none.
+      const versions = await db.ltcObservationVersion.count({ where: { observationId: fall!.id } });
+      expect(versions).toBe(1);
+      expect(await db.ltcObservationVersion.count({ where: { observationId: routine.id } })).toBe(0);
+      // Observation workflow instances: 6, at the right steps.
+      const allInstances = await db.workflowInstance.findMany({ where: { organizationId: org!.id } });
+      const instances = allInstances.filter((i) => (i.context as { observationId?: string } | null)?.observationId);
+      expect(instances).toHaveLength(6);
+      const steps = Object.fromEntries(instances.map((i) => [(i.context as { observationId: string }).observationId, i.currentStep]));
+      expect(steps[unreviewed[0].id]).toBe("recorded");
+      expect(steps[routine.id]).toBe("acknowledged");
+      const handovers = await db.ltcShiftHandover.findMany({
+        where: { organizationId: org!.id },
+        orderBy: { boundaryAt: "asc" },
+        include: { items: true, acknowledgements: true },
+      });
+      expect(handovers).toHaveLength(3);
+      expect(handovers.map((h) => h.status)).toEqual(["signed", "compiled", "draft"]);
+      expect(handovers[0].items).toHaveLength(5);
+      expect(handovers[0].acknowledgements).toHaveLength(5);
+      expect(handovers[1].acknowledgements).toHaveLength(3);
+      expect(handovers[2].items).toHaveLength(0);
+      // Seeded observations and handovers carry matching audit events.
+      const obsEvents = await db.auditEvent.findMany({
+        where: { entityType: "LtcObservation", entityId: fall!.id },
+        select: { action: true },
+      });
+      expect(obsEvents.map((e) => e.action)).toContain("observation.create");
+      expect(obsEvents.map((e) => e.action)).toContain("observation.review");
+      const hovEvents = await db.auditEvent.findMany({
+        where: { entityType: "LtcShiftHandover", entityId: handovers[0].id },
+        select: { action: true },
+      });
+      expect(hovEvents.map((e) => e.action)).toContain("handover.compile");
+      expect(hovEvents.map((e) => e.action)).toContain("handover.sign-incoming");
     } finally {
       await db.$disconnect();
     }

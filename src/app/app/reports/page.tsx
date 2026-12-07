@@ -13,6 +13,7 @@ import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { PersonCell } from "@/components/avatar";
 import { formatCalendarDate, formatDateTime } from "@/lib/dates";
 import { clinicReportFigures } from "@/lib/services/referrals";
+import { ltcReportFigures } from "@/lib/services/observations";
 
 export const dynamic = "force-dynamic";
 
@@ -38,19 +39,23 @@ export default async function ReportsPage({
   const module = params.module === "ltc" ? "ltc" : "clinic";
   const period = ["week", "all"].includes(params.period ?? "") ? params.period! : "month";
   const periodLabel = period === "week" ? "This week" : period === "all" ? "All time" : "This month";
-  const canRead = hasPermission(ctx.user.roles, "referrals", "read");
+  const canRead =
+    module === "ltc"
+      ? hasPermission(ctx.user.roles, "observations", "read")
+      : hasPermission(ctx.user.roles, "referrals", "read");
   if (!canRead) {
-    return <EmptyState title="You cannot view reports" body="Your role does not allow reading referrals. Ask your Organization Admin if you need access." />;
+    return <EmptyState title="You cannot view reports" body="Your role does not allow reading referrals or observations. Ask your Organization Admin if you need access." />;
   }
   const now = new Date();
   const figures = module === "clinic" ? await clinicReportFigures(db, ctx, period, now) : null;
+  const ltcFigures = module === "ltc" ? await ltcReportFigures(db, ctx, period, now) : null;
 
   return (
     <div>
       <PageHeader
         title="Operational reports"
-        sub={`Figures as of ${formatDateTime(now)} · ${periodLabel}${figures?.from ? ` · from ${formatCalendarDate(figures.from)}` : ""}`}
-        action={<Link href="/app/clinics" className="text-sm font-semibold text-accent">← Clinic Operations</Link>}
+        sub={`Figures as of ${formatDateTime(now)} · ${periodLabel}${(figures ?? ltcFigures)?.from ? ` · from ${formatCalendarDate((figures ?? ltcFigures)!.from!)}` : ""}`}
+        action={<Link href={module === "ltc" ? "/app/ltc" : "/app/clinics"} className="text-sm font-semibold text-accent">{module === "ltc" ? "← LTC Operations" : "← Clinic Operations"}</Link>}
       />
       <div className="mb-4 flex gap-2" role="tablist" aria-label="Module">
         <Link
@@ -83,11 +88,64 @@ export default async function ReportsPage({
       </div>
 
       {module === "ltc" ? (
-        <EmptyState
-          title="LTC reporting — not built yet (Phase 4)"
-          body="Operational reporting for long-term care — observations, handovers and care tasks — lands in Phase 4. The clinic section is live now."
-          action={<Link href="/app/reports?module=clinic&period=month" className="font-semibold text-accent">See clinic reports →</Link>}
-        />
+        ltcFigures ? (
+          <div className="space-y-4">
+            <div className="grid gap-3 min-[600px]:grid-cols-2 min-[840px]:grid-cols-3">
+              <Figure label="Observations recorded" value={String(ltcFigures.recorded)} href={`/app/ltc?period=${period}`} hint={periodLabel} />
+              <Figure label="Observations reviewed" value={String(ltcFigures.reviewed)} href={`/app/ltc?status=reviewed&period=${period}`} hint={periodLabel} />
+              <Figure label="Flagged awaiting review now" value={String(ltcFigures.awaitingReviewNow)} href="/app/ltc?status=needs-review" hint="Right now, all time" />
+              <Figure label="Escalated observations open now" value={String(ltcFigures.escalatedOpenNow)} href="/app/ltc?attention=escalated&status=open" hint="Right now, all time" />
+              <Figure label="Follow-up tasks done" value={String(ltcFigures.tasksDone)} href="/app/tasks?module=ltc&related=observation&status=done" hint="All time" />
+              <Figure label="Follow-up tasks open" value={String(ltcFigures.tasksOpen)} href="/app/tasks?module=ltc&related=observation&status=notdone" hint="Open or in progress, all time" />
+              <Figure
+                label="% flagged reviewed on time"
+                value={ltcFigures.pctFlaggedOnTime == null ? "—" : `${ltcFigures.pctFlaggedOnTime}%`}
+                href={`/app/ltc?status=reviewed&period=${period}`}
+                hint={ltcFigures.pctFlaggedOnTime == null ? `No flagged observations reviewed ${periodLabel.toLowerCase()}` : `Reviewed within the target (fall 4 h, other flags 1 day), ${periodLabel.toLowerCase()}`}
+              />
+              <Figure label="Handovers signed" value={String(ltcFigures.handoversSigned)} href={`/app/ltc/handovers?status=signed&period=${period}`} hint={periodLabel} />
+              <Figure label="Handovers unsigned now" value={String(ltcFigures.handoversUnsignedNow)} href="/app/ltc/handovers?status=unsigned" hint="Shift boundaries in the last 7 days with no signed handover" />
+              <Figure label="Residents needing attention now" value={String(ltcFigures.residentsNeedingAttentionNow)} href="/app/ltc?attention=needs-attention" hint="Distinct residents with an open watch or escalated observation" />
+            </div>
+
+            <Card className="p-4">
+              <h2 className="text-h2">By facility</h2>
+              {ltcFigures.byFacility.length === 0 ? (
+                <p className="mt-2 text-sm text-ink-2">No long-term care homes with observations yet.</p>
+              ) : (
+                <table className="hos-responsive mt-2 w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-left text-ink-3">
+                      <th className="py-2 pr-2 font-semibold">Facility</th>
+                      <th className="py-2 pr-2 font-semibold">Recorded</th>
+                      <th className="py-2 pr-2 font-semibold">Reviewed</th>
+                      <th className="py-2 pr-2 font-semibold">Awaiting review</th>
+                      <th className="py-2 pr-2 font-semibold">Escalated open</th>
+                      <th className="py-2 pr-2 font-semibold">Handovers signed</th>
+                      <th className="py-2 font-semibold">Handovers unsigned</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ltcFigures.byFacility.map((f) => (
+                      <tr key={f.facilityId} className="border-b border-border last:border-0">
+                        <td data-label="Facility" className="py-2 pr-2 font-semibold">
+                          <Link href={`/app/ltc?facility=${f.facilityId}&period=${period}`} className="text-accent">{f.facilityName}</Link>
+                        </td>
+                        <td data-label="Recorded" className="py-2 pr-2">{f.recorded}</td>
+                        <td data-label="Reviewed" className="py-2 pr-2">{f.reviewed}</td>
+                        <td data-label="Awaiting review" className="py-2 pr-2">{f.awaitingReviewNow}</td>
+                        <td data-label="Escalated open" className="py-2 pr-2">{f.escalatedOpenNow}</td>
+                        <td data-label="Handovers signed" className="py-2 pr-2">{f.handoversSigned}</td>
+                        <td data-label="Handovers unsigned" className="py-2">{f.handoversUnsignedNow}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              <p className="mt-3 text-sm text-ink-2">Every figure is worked out from the observation, task and handover records when this page loads — nothing is stored. Closed observations are never counted as awaiting review.</p>
+            </Card>
+          </div>
+        ) : null
       ) : figures ? (
         <div className="space-y-4">
           <div className="grid gap-3 min-[600px]:grid-cols-2 min-[840px]:grid-cols-3">

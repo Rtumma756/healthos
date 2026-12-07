@@ -73,6 +73,14 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
     task.relatedEntityType === "task" && task.relatedEntityId
       ? await db.task.findUnique({ where: { id: task.relatedEntityId }, select: { id: true, title: true, status: true } })
       : null;
+  const linkedObservation =
+    task.relatedEntityType === "observation" && task.relatedEntityId
+      ? await db.ltcObservation.findUnique({
+          where: { id: task.relatedEntityId },
+          select: { id: true, status: true, residentReference: { select: { displayName: true, roomLabel: true } } },
+        })
+      : null;
+  const acceptedEvent = events.find((e) => e.type === "accepted");
   const auditHistory = await getEntityAuditEvents(db, ctx, "Task", task.id);
   const canUpdate = hasPermission(ctx.user.roles, "tasks", "update");
   const canCreateTasks = hasPermission(ctx.user.roles, "tasks", "create");
@@ -97,7 +105,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               {task.escalated && <StatusPill variant="danger">Escalated</StatusPill>}
             </div>
             {task.description ? <p className="mt-3 text-sm">{task.description}</p> : null}
-            {linkedDoc || linkedWorkflow || linkedTask || task.relatedEntityType === "communication" ? (
+            {linkedDoc || linkedWorkflow || linkedTask || linkedObservation || task.relatedEntityType === "communication" ? (
               <p className="mt-3 text-sm text-ink-2">
                 From:{" "}
                 {linkedDoc ? (
@@ -107,6 +115,10 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                 ) : linkedWorkflow ? (
                   <>
                     Workflow — <Link href={`/app/workflows/${linkedWorkflow.id}`} className="font-semibold text-accent">{linkedWorkflow.template.name}</Link> · step {linkedWorkflow.currentStep ?? "—"} · {linkedWorkflow.status}
+                  </>
+                ) : linkedObservation ? (
+                  <>
+                    Observation — <Link href={`/app/ltc/observations/${linkedObservation.id}`} className="font-semibold text-accent">{linkedObservation.residentReference.displayName}{linkedObservation.residentReference.roomLabel ? ` (${linkedObservation.residentReference.roomLabel})` : ""}</Link> · {linkedObservation.status}
                   </>
                 ) : linkedTask ? (
                   <>
@@ -132,6 +144,17 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               <div className="mt-4 border-t border-border pt-4">
                 <h3 className="text-h3">Next step</h3>
                 <div className="mt-2 flex flex-wrap gap-2">
+                  {task.status === "open" && (isAssignee || isManager) && !acceptedEvent && (
+                    <ActionForm action={transitionTaskAction} submitLabel="Accept — I own this" pendingLabel="Accepting…">
+                      <input type="hidden" name="id" value={task.id} />
+                      <input type="hidden" name="transition" value="accept" />
+                    </ActionForm>
+                  )}
+                  {acceptedEvent && (
+                    <span className="inline-flex min-h-10 items-center text-sm font-semibold text-good">
+                      ✓ Accepted by {acceptedEvent.actor?.name ?? "the assignee"} · {formatDateTime(acceptedEvent.at)}
+                    </span>
+                  )}
                   {task.status === "open" && (
                     <ActionForm action={transitionTaskAction} submitLabel="Start work" pendingLabel="Starting…">
                       <input type="hidden" name="id" value={task.id} />

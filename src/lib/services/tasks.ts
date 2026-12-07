@@ -11,7 +11,7 @@ import { requireFacilityAccess, requireOrgAccess } from "../access";
 import { writeAuditEvent } from "../audit";
 import { requireAssigneeInScope } from "./assignees";
 import { createNotification, notifyManagers } from "./notifications";
-import { autoAdvanceForTask } from "./workflows";
+import { autoAdvanceForObservation, autoAdvanceForTask } from "./workflows";
 
 type Db = PrismaClient;
 
@@ -108,7 +108,7 @@ export async function createTask(
   return { id: task.id };
 }
 
-export type TaskTransition = "start" | "complete" | "reopen" | "escalate" | "reassign" | "carry-forward";
+export type TaskTransition = "start" | "accept" | "complete" | "reopen" | "escalate" | "reassign" | "carry-forward";
 
 /** Apply a transition. `extra` carries note / assigneeId / originShift as the transition needs. */
 export async function transitionTask(
@@ -130,6 +130,12 @@ export async function transitionTask(
   if (transition === "complete" && !isAssignee && !isAdmin) {
     throw new PermissionDeniedError("task.complete", "Only the assigned person (or a manager) can complete this task. Ask for a reassignment first.");
   }
+  // Phase 4 (§2.4a): the assignee accepts the task — "I have seen
+  // this task and I own it". Only the assignee (or a manager) can
+  // accept; accepting is append-only history and cannot be un-done.
+  if (transition === "accept" && !isAssignee && !isAdmin) {
+    throw new PermissionDeniedError("task.accept", "Only the assigned person (or a manager) can accept this task.");
+  }
   if (transition === "reassign" && !extra.assigneeId) throw new Error("Choose who to reassign this task to.");
   if (transition === "reassign") {
     // Phase 2 (D8 fix): the new assignee must have access to the
@@ -142,6 +148,11 @@ export async function transitionTask(
     let eventType: string = transition;
     let detail = extra.note?.trim() || null;
     if (transition === "start") status = "in-progress";
+    if (transition === "accept") {
+      status = "in-progress";
+      eventType = "accepted";
+      detail = "Accepted — the assignee owns this task.";
+    }
     if (transition === "complete") {
       status = "done";
       detail = extra.note?.trim() || "Completed.";
@@ -195,6 +206,12 @@ export async function transitionTask(
     }
     if (transition === "escalate") {
       await notifyManagers(tx, task.organizationId, ctx.user.id, task.facilityId, "A task was escalated. Open Tasks to see it.", `/app/tasks/${taskId}`, taskId);
+    }
+    // Phase 4: an observation-linked task moving may advance the
+    // linked "Observation follow-up" instance (accept -> acknowledged,
+    // complete -> acknowledged when all are done).
+    if (task.relatedEntityType === "observation" && task.relatedEntityId) {
+      await autoAdvanceForObservation(tx, ctx, task.relatedEntityId);
     }
   });
 }

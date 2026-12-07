@@ -295,7 +295,8 @@ export async function autoAdvanceForDocument(
 
 /** Auto-advance every running instance linked to this task (via the
  *  task's related workflow, or via the task's document, or via the
- *  task's referral — Phase 3). */
+ *  task's referral — Phase 3 — or via the task's observation —
+ *  Phase 4). */
 export async function autoAdvanceForTask(
   tx: Prisma.TransactionClient,
   ctx: SessionContext,
@@ -310,6 +311,9 @@ export async function autoAdvanceForTask(
   }
   if (task.relatedEntityType === "referral" && task.relatedEntityId) {
     await autoAdvanceForReferral(tx, ctx, task.relatedEntityId);
+  }
+  if (task.relatedEntityType === "observation" && task.relatedEntityId) {
+    await autoAdvanceForObservation(tx, ctx, task.relatedEntityId);
   }
 }
 
@@ -329,6 +333,99 @@ export async function autoAdvanceForReferral(
     if ((inst.context as { referralId?: string } | null)?.referralId === referralId) {
       await autoAdvanceInstance(tx, ctx, inst.id);
     }
+  }
+}
+
+/**
+ * Auto-advance the running "Observation follow-up" instance for an
+ * observation (Phase 4). The target step is derived from the
+ * observation's own state — the review gate is structural: a task
+ * created while the instance waits at `recorded` does NOT skip the
+ * human `reviewed` gate (same guard as Phase 3).
+ *
+ * Target steps:
+ *   recorded    — flagged and unreviewed.
+ *   reviewed    — reviewed, and no follow-up chain is open yet.
+ *   task-created — at least one linked task exists.
+ *   assigned    — at least one linked task has an assignee.
+ *   acknowledged — a linked task was accepted (or started — starting
+ *     is accepting, spec §2.4a), or ALL linked tasks are done (a task
+ *     completed without an explicit accept still shows the work was
+ *     owned — without this, the close gate could never pass on that
+ *     path), or the reviewer recorded no-action, or the observation
+ *     is routine (unflagged: nothing to follow up).
+ * Never completes the instance — closeObservation does that, from
+ * the last actionable step (`acknowledged`).
+ */
+export async function autoAdvanceForObservation(
+  tx: Prisma.TransactionClient,
+  ctx: SessionContext,
+  observationId: string,
+): Promise<void> {
+  const obs = await tx.ltcObservation.findUnique({
+    where: { id: observationId },
+    select: { id: true, organizationId: true, status: true, flags: true, workflowInstanceId: true },
+  });
+  if (!obs?.workflowInstanceId) return;
+  const inst = await tx.workflowInstance.findUnique({
+    where: { id: obs.workflowInstanceId },
+    include: { template: true },
+  });
+  if (!inst || inst.status !== "running" || !inst.currentStep) return;
+  const steps = templateSteps(inst.template.definition);
+  let target = "recorded";
+  if (obs.status === "reviewed" || obs.status === "closed") {
+    target = "reviewed";
+    const tasks = await tx.task.findMany({
+      where: { organizationId: obs.organizationId, relatedEntityType: "observation", relatedEntityId: observationId },
+      select: { id: true, status: true, assigneeId: true },
+    });
+    if (tasks.length === 0) {
+      if (obs.flags.length === 0) {
+        target = "acknowledged"; // routine — nothing to follow up
+      } else {
+        // No-action recorded? The decision lives on the latest
+        // observation.review audit event.
+        const review = await tx.auditEvent.findFirst({
+          where: { organizationId: obs.organizationId, entityType: "LtcObservation", entityId: observationId, action: "observation.review" },
+          orderBy: { createdAt: "desc" },
+          select: { after: true },
+        });
+        if ((review?.after as { decision?: string } | null)?.decision === "no-action") {
+          target = "acknowledged";
+        }
+      }
+    } else {
+      target = "task-created";
+      if (tasks.some((t) => t.assigneeId)) target = "assigned";
+      const taskIds = tasks.map((t) => t.id);
+      const accepted = await tx.taskEvent.findFirst({
+        where: { organizationId: obs.organizationId, taskId: { in: taskIds }, type: { in: ["accepted", "start"] } },
+        select: { id: true },
+      });
+      const allDone = tasks.every((t) => t.status === "done");
+      if (accepted || allDone) target = "acknowledged";
+    }
+  }
+  let current = inst.currentStep;
+  while (true) {
+    const idx = steps.findIndex((s) => s.id === current);
+    const targetIdx = steps.findIndex((s) => s.id === target);
+    if (idx < 0 || targetIdx < 0 || idx >= targetIdx) break;
+    const next = steps[idx + 1];
+    await tx.workflowInstance.update({ where: { id: inst.id }, data: { currentStep: next.id } });
+    await writeAuditEvent(tx, {
+      organizationId: inst.organizationId,
+      facilityId: inst.facilityId,
+      actorId: ctx.user.id,
+      action: "workflow.advance",
+      entityType: "WorkflowInstance",
+      entityId: inst.id,
+      before: { step: current },
+      after: { step: next.id, auto: true },
+    });
+    await notifyStepWaiting(tx, inst, ctx.user.id, stepLabel(next.id));
+    current = next.id;
   }
 }
 

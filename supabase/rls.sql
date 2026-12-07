@@ -202,3 +202,49 @@ CREATE POLICY tenant_isolation ON ai_processing_results
     SELECT 1 FROM ai_processing_jobs j
     WHERE j.id = ai_processing_results."jobId"
       AND j."organizationId"::text = current_setting('app.tenant_id', true)));
+
+-- ---------- Phase 4 LTC tables ----------
+-- ---------- Phase 4 LTC tables: RLS (tenant isolation, same pattern
+-- as the existing tables) + the signed-handover immutability guard.
+-- A signed handover is immutable: the database itself rejects UPDATE
+-- or DELETE on a signed handover, its items, and its
+-- acknowledgements. A correction after signing is recorded as a NEW
+-- observation linked to the handover + audit `handover.correction` —
+-- never a mutation of the signed record (spec §2.4).
+ALTER TABLE ltc_resident_references ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ltc_observations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ltc_observation_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ltc_shift_handovers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ltc_handover_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ltc_handover_acknowledgements ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON ltc_resident_references;
+CREATE POLICY tenant_isolation ON ltc_resident_references
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON ltc_observations;
+CREATE POLICY tenant_isolation ON ltc_observations
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON ltc_observation_versions;
+CREATE POLICY tenant_isolation ON ltc_observation_versions
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON ltc_shift_handovers;
+CREATE POLICY tenant_isolation ON ltc_shift_handovers
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON ltc_handover_items;
+CREATE POLICY tenant_isolation ON ltc_handover_items
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+DROP POLICY IF EXISTS tenant_isolation ON ltc_handover_acknowledgements;
+CREATE POLICY tenant_isolation ON ltc_handover_acknowledgements
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+

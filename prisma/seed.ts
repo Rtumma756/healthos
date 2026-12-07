@@ -77,9 +77,34 @@ async function main(): Promise<void> {
     await tx.clinicAppointmentReference.deleteMany({ where: { organizationId: org.id } });
     await tx.clinicReferral.deleteMany({ where: { organizationId: org.id } });
     await tx.clinicPatientReference.deleteMany({ where: { organizationId: org.id } });
+    // Phase 4: the LTC surface is wiped too — observations, versions,
+    // handovers, items and acknowledgements are recreated below, and
+    // residents are recreated with the facilities. Seeded LTC tasks
+    // are never deleted (same rule as all tasks): they are upserted
+    // by stable id and re-linked to the recreated observations.
+    // SIGNED handovers are the exception: the immutability trigger
+    // rejects any DELETE on them (spec §2.4 — a signed handover is
+    // locked, corrections go in as new observations), and the seed
+    // must not work around its own guard. A signed handover from a
+    // previous seed therefore survives the wipe and is reconciled by
+    // the stable-id upserts below instead of being recreated.
+    await tx.ltcHandoverAcknowledgement.deleteMany({ where: { organizationId: org.id, handover: { status: { not: "signed" } } } });
+    await tx.ltcHandoverItem.deleteMany({ where: { organizationId: org.id, handover: { status: { not: "signed" } } } });
+    await tx.ltcShiftHandover.deleteMany({ where: { organizationId: org.id, status: { not: "signed" } } });
+    await tx.ltcObservationVersion.deleteMany({ where: { organizationId: org.id } });
+    await tx.ltcObservation.deleteMany({ where: { organizationId: org.id } });
+    await tx.ltcResidentReference.deleteMany({ where: { organizationId: org.id } });
     await tx.notification.deleteMany({ where: { organizationId: org.id } });
     await tx.communicationEvent.deleteMany({ where: { organizationId: org.id } });
-    await tx.facility.deleteMany({ where: { organizationId: org.id } }); // cascades locations, departments, facility access
+    // Facilities are NOT wiped: a signed handover references its
+    // facility with Restrict, and the immutability trigger forbids
+    // deleting the signed handover — so wiping facilities would fail
+    // on every re-seed after the first. Facilities are upserted by
+    // (organizationId, name) below instead, so their ids are stable
+    // across re-seeds; locations + departments (which used to
+    // cascade from the facility wipe) are wiped explicitly here.
+    await tx.location.deleteMany({ where: { organizationId: org.id } });
+    await tx.department.deleteMany({ where: { organizationId: org.id } });
     await tx.role.deleteMany({ where: { organizationId: org.id } }); // cascades user_roles + permissions
     await tx.membership.deleteMany({ where: { organizationId: org.id } });
     const demoUserIds = (await tx.user.findMany({ where: { organizationId: org.id }, select: { id: true } })).map((u) => u.id);
@@ -108,11 +133,18 @@ async function main(): Promise<void> {
     roleRows[roleName] = role;
   }
 
-  const ltc = await db.facility.create({
-    data: { organizationId: org.id, name: "Maple Grove LTC", kind: "ltc", address: "12 Grove Lane, Toronto, ON", phone: "(416) 555-0100" },
+  // Facilities are upserted by name (stable ids across re-seeds —
+  // a signed handover references its facility with Restrict, so the
+  // facility cannot be wiped and recreated).
+  const ltc = await db.facility.upsert({
+    where: { organizationId_name: { organizationId: org.id, name: "Maple Grove LTC" } },
+    update: { kind: "ltc", address: "12 Grove Lane, Toronto, ON", phone: "(416) 555-0100" },
+    create: { organizationId: org.id, name: "Maple Grove LTC", kind: "ltc", address: "12 Grove Lane, Toronto, ON", phone: "(416) 555-0100" },
   });
-  const clinic = await db.facility.create({
-    data: { organizationId: org.id, name: "Riverside Clinic", kind: "clinic", address: "48 River Road, Toronto, ON", phone: "(416) 555-0140" },
+  const clinic = await db.facility.upsert({
+    where: { organizationId_name: { organizationId: org.id, name: "Riverside Clinic" } },
+    update: { kind: "clinic", address: "48 River Road, Toronto, ON", phone: "(416) 555-0140" },
+    create: { organizationId: org.id, name: "Riverside Clinic", kind: "clinic", address: "48 River Road, Toronto, ON", phone: "(416) 555-0140" },
   });
   const facilityByName: Record<string, { id: string }> = { "Maple Grove LTC": ltc, "Riverside Clinic": clinic };
 
@@ -685,6 +717,399 @@ async function main(): Promise<void> {
     }
   }
 
+  // ---- Phase 4 seed: LTC observations + handovers (design pack).
+  // Synthetic only; Maple Grove LTC only. Sofia Marino records,
+  // Daniel Chen reviews. The flag taxonomy is the spec §3 PROPOSAL
+  // (synthetic, admin-only flags — medication/infection/diagnosis
+  // flags deliberately excluded); it is NOT clinically reviewed.
+  // Dates are fixed (Dec 6–7, 2026) so the demo reads the same on
+  // any re-seed day; "now" in the app is Dec 7, so obs 5 (flagged
+  // Dec 7, 9:40 a.m.) is still inside its 1-day review target.
+  const ltcFacility = facilityByName["Maple Grove LTC"];
+  const carestaffId = users["carestaff@maple-grove.demo"].id;
+  const managerId = users["manager@maple-grove.demo"].id;
+  const room214 = await db.location.findFirst({
+    where: { organizationId: org.id, facilityId: ltcFacility.id, name: "Room 214" },
+  });
+
+  const RESIDENT_SEEDS = [
+    { id: "70000000-0000-0000-0000-000000000001", displayName: "Harold Bennett", roomLabel: "Room 214", ageYears: 84, locationId: room214?.id ?? null },
+    { id: "70000000-0000-0000-0000-000000000002", displayName: "Margaret Ellis", roomLabel: "Room 108", ageYears: 78, locationId: null },
+    { id: "70000000-0000-0000-0000-000000000003", displayName: "Susan Okafor", roomLabel: "Room 312", ageYears: 81, locationId: null },
+    { id: "70000000-0000-0000-0000-000000000004", displayName: "James Whitfield", roomLabel: "Room 205", ageYears: 76, locationId: null },
+  ];
+  for (const r of RESIDENT_SEEDS) {
+    await db.ltcResidentReference.upsert({
+      where: { id: r.id },
+      update: { organizationId: org.id, facilityId: ltcFacility.id, displayName: r.displayName, roomLabel: r.roomLabel, ageYears: r.ageYears, locationId: r.locationId },
+      create: {
+        id: r.id, organizationId: org.id, facilityId: ltcFacility.id, displayName: r.displayName, roomLabel: r.roomLabel,
+        ageYears: r.ageYears, locationId: r.locationId,
+        provenance: { source: "seed", note: "Synthetic demo resident — design pack screen 04." } as Prisma.InputJsonValue,
+      },
+    });
+  }
+  const residentId = (i: number) => RESIDENT_SEEDS[i].id;
+
+  async function ensureLtcAudit(
+    action: string,
+    entityType: string,
+    entityId: string,
+    actorId: string,
+    after: Record<string, unknown>,
+    matchAfter?: (a: unknown) => boolean,
+  ): Promise<void> {
+    const existing = await db.auditEvent.findMany({
+      where: { organizationId: orgId, entityType, entityId, action },
+      select: { after: true },
+    });
+    if (matchAfter ? existing.some((e) => matchAfter(e.after)) : existing.length > 0) return;
+    await writeAuditEvent(db, {
+      organizationId: orgId,
+      facilityId: ltcFacility.id,
+      actorId,
+      action,
+      entityType,
+      entityId,
+      after: after as unknown as Prisma.InputJsonValue,
+    });
+  }
+
+  const obsTemplate = await db.workflowTemplate.findFirst({
+    where: { organizationId: org.id, name: "Observation follow-up" },
+  });
+  if (!obsTemplate) throw new Error("Seed: 'Observation follow-up' template missing — Phase 2 seed did not run.");
+
+  // Obs 1: fall (escalated, reviewed, 2 tasks 1 done 1 open).
+  // Obs 2: eating much less (watch, reviewed, 1 open task).
+  // Obs 3: skin change (watch, reviewed, 1 open task).
+  // Obs 4: sleep, no flags (routine — complete at the recorder's
+  // confirm step, never in a review queue; closed).
+  // Obs 5: mobility change (watch, flagged, unreviewed — the one
+  // awaiting review in the demo).
+  // Obs 6: mood change (watch, reviewed no-action, closed).
+  const OBSERVATION_SEEDS: {
+    id: string; instanceId: string; resident: number; topics: string[]; flags: string[];
+    attentionLevel: string; escalated: boolean; note: string; recordedAt: Date; shiftLabel: string;
+    status: string; reviewedById: string | null; reviewedAt: Date | null; reviewNote: string | null;
+    reviewDecision: string | null; closedAt: Date | null; closedById: string | null;
+    instanceStep: string; instanceStatus: string;
+  }[] = [
+    {
+      id: "80000000-0000-0000-0000-000000000001", instanceId: "81000000-0000-0000-0000-000000000001", resident: 0,
+      topics: ["Mobility", "Fall"], flags: ["Fall"], attentionLevel: "escalated", escalated: true,
+      note: "Found Harold on the floor beside his bed after breakfast. No visible injury, alert and talking. Helped him back to bed.",
+      recordedAt: new Date("2026-12-06T09:20:00-05:00"), shiftLabel: "Day 2026-12-06",
+      status: "reviewed", reviewedById: managerId, reviewedAt: new Date("2026-12-06T10:05:00-05:00"),
+      reviewNote: "Reviewed — fall flagged, follow-up tasks assigned.", reviewDecision: "task",
+      closedAt: null, closedById: null, instanceStep: "acknowledged", instanceStatus: "running",
+    },
+    {
+      id: "80000000-0000-0000-0000-000000000002", instanceId: "81000000-0000-0000-0000-000000000002", resident: 1,
+      topics: ["Eating"], flags: ["Eating much less"], attentionLevel: "watch", escalated: false,
+      note: "Ate less than half of lunch again today — third day running.",
+      recordedAt: new Date("2026-12-06T12:40:00-05:00"), shiftLabel: "Day 2026-12-06",
+      status: "reviewed", reviewedById: managerId, reviewedAt: new Date("2026-12-06T14:10:00-05:00"),
+      reviewNote: "Reviewed — offer a light evening snack and keep watching.", reviewDecision: "task",
+      closedAt: null, closedById: null, instanceStep: "assigned", instanceStatus: "running",
+    },
+    {
+      id: "80000000-0000-0000-0000-000000000003", instanceId: "81000000-0000-0000-0000-000000000003", resident: 2,
+      topics: ["Skin"], flags: ["Skin change"], attentionLevel: "watch", escalated: false,
+      note: "Redness on her left heel, about the size of a coin. Skin intact.",
+      recordedAt: new Date("2026-12-06T15:15:00-05:00"), shiftLabel: "Day 2026-12-06",
+      status: "reviewed", reviewedById: managerId, reviewedAt: new Date("2026-12-06T16:20:00-05:00"),
+      reviewNote: "Reviewed — check the skin at the evening round.", reviewDecision: "task",
+      closedAt: null, closedById: null, instanceStep: "acknowledged", instanceStatus: "running",
+    },
+    {
+      id: "80000000-0000-0000-0000-000000000004", instanceId: "81000000-0000-0000-0000-000000000004", resident: 3,
+      topics: ["Sleep"], flags: [], attentionLevel: "none", escalated: false,
+      note: "Slept through the night with one brief wake-up at 2 a.m. Settled quickly.",
+      recordedAt: new Date("2026-12-06T22:30:00-05:00"), shiftLabel: "Night 2026-12-06",
+      status: "closed", reviewedById: carestaffId, reviewedAt: new Date("2026-12-06T22:30:00-05:00"),
+      reviewNote: null, reviewDecision: null,
+      closedAt: new Date("2026-12-07T08:05:00-05:00"), closedById: managerId,
+      instanceStep: "acknowledged", instanceStatus: "completed",
+    },
+    {
+      id: "80000000-0000-0000-0000-000000000005", instanceId: "81000000-0000-0000-0000-000000000005", resident: 0,
+      topics: ["Mobility"], flags: ["Mobility change"], attentionLevel: "watch", escalated: false,
+      note: "Needed more help than usual getting from bed to chair this morning.",
+      recordedAt: new Date("2026-12-07T09:40:00-05:00"), shiftLabel: "Day 2026-12-07",
+      status: "recorded", reviewedById: null, reviewedAt: null,
+      reviewNote: null, reviewDecision: null,
+      closedAt: null, closedById: null, instanceStep: "recorded", instanceStatus: "running",
+    },
+    {
+      id: "80000000-0000-0000-0000-000000000006", instanceId: "81000000-0000-0000-0000-000000000006", resident: 1,
+      topics: ["Mood"], flags: ["Mood change"], attentionLevel: "watch", escalated: false,
+      note: "Quiet and withdrawn at breakfast — not her usual self.",
+      recordedAt: new Date("2026-12-07T08:15:00-05:00"), shiftLabel: "Day 2026-12-07",
+      status: "closed", reviewedById: managerId, reviewedAt: new Date("2026-12-07T09:00:00-05:00"),
+      reviewNote: "Reviewed — no action needed. Margaret was brighter by breakfast; keep an eye, no task.", reviewDecision: "no-action",
+      closedAt: new Date("2026-12-07T09:30:00-05:00"), closedById: managerId,
+      instanceStep: "acknowledged", instanceStatus: "completed",
+    },
+  ];
+  const OBS_TASK_SEEDS: { id: string; observationId: string; title: string; status: string; priority: string; dueAt: Date; history: string[]; completedAt: Date | null }[] = [
+    { id: "10000000-0000-0000-0000-000000000017", observationId: "80000000-0000-0000-0000-000000000001", title: "Check Harold Bennett every 2 hours", status: "done", priority: "urgent", dueAt: D("2026-12-06"), history: ["created", "accepted", "completed"], completedAt: new Date("2026-12-06T18:00:00-05:00") },
+    { id: "10000000-0000-0000-0000-000000000018", observationId: "80000000-0000-0000-0000-000000000001", title: "Help Harold Bennett move safely to the lounge", status: "in-progress", priority: "high", dueAt: D("2026-12-07"), history: ["created", "accepted"], completedAt: null },
+    { id: "10000000-0000-0000-0000-000000000019", observationId: "80000000-0000-0000-0000-000000000002", title: "Offer a light evening snack", status: "open", priority: "medium", dueAt: D("2026-12-07"), history: ["created"], completedAt: null },
+    { id: "10000000-0000-0000-0000-000000000020", observationId: "80000000-0000-0000-0000-000000000003", title: "Check skin at 8:00 p.m.", status: "in-progress", priority: "medium", dueAt: D("2026-12-07"), history: ["created", "accepted"], completedAt: null },
+  ];
+
+  for (const o of OBSERVATION_SEEDS) {
+    // Workflow instance first (the observation points at it).
+    await db.workflowInstance.upsert({
+      where: { id: o.instanceId },
+      update: {
+        organizationId: org.id, facilityId: ltcFacility.id, templateId: obsTemplate.id,
+        status: o.instanceStatus, currentStep: o.instanceStep,
+        context: { observationId: o.id } as Prisma.InputJsonValue,
+        startedById: carestaffId, startedAt: o.recordedAt,
+        finishedAt: o.instanceStatus === "running" ? null : o.closedAt,
+      },
+      create: {
+        id: o.instanceId, organizationId: org.id, facilityId: ltcFacility.id, templateId: obsTemplate.id,
+        status: o.instanceStatus, currentStep: o.instanceStep,
+        context: { observationId: o.id } as Prisma.InputJsonValue,
+        startedById: carestaffId, startedAt: o.recordedAt,
+        finishedAt: o.instanceStatus === "running" ? null : o.closedAt,
+      },
+    });
+    await db.ltcObservation.upsert({
+      where: { id: o.id },
+      update: {
+        organizationId: org.id, facilityId: ltcFacility.id, residentReferenceId: residentId(o.resident),
+        workflowInstanceId: o.instanceId, topics: o.topics, flags: o.flags,
+        attentionLevel: o.attentionLevel, escalated: o.escalated, note: o.note,
+        recordedById: carestaffId, recordedAt: o.recordedAt, shiftLabel: o.shiftLabel, status: o.status,
+        reviewedById: o.reviewedById, reviewedAt: o.reviewedAt, reviewNote: o.reviewNote,
+        closedAt: o.closedAt, closedById: o.closedById,
+      },
+      create: {
+        id: o.id, organizationId: org.id, facilityId: ltcFacility.id, residentReferenceId: residentId(o.resident),
+        workflowInstanceId: o.instanceId, topics: o.topics, flags: o.flags,
+        attentionLevel: o.attentionLevel, escalated: o.escalated, note: o.note,
+        recordedById: carestaffId, recordedAt: o.recordedAt, shiftLabel: o.shiftLabel, status: o.status,
+        reviewedById: o.reviewedById, reviewedAt: o.reviewedAt, reviewNote: o.reviewNote,
+        closedAt: o.closedAt, closedById: o.closedById,
+      },
+    });
+    // Version 1 = the observation as reviewed (manager-reviewed rows
+    // only; the routine obs 4 was never reviewed by a manager, so it
+    // has no version — exactly as the service writes it).
+    if (o.reviewedById === managerId) {
+      await db.ltcObservationVersion.upsert({
+        where: { observationId_versionNo: { observationId: o.id, versionNo: 1 } },
+        update: { organizationId: org.id, topics: o.topics, flags: o.flags, note: o.note, editedById: managerId, editedAt: o.reviewedAt!, editReason: null },
+        create: { organizationId: org.id, observationId: o.id, versionNo: 1, topics: o.topics, flags: o.flags, note: o.note, editedById: managerId, editedAt: o.reviewedAt!, editReason: null },
+      });
+    }
+    await ensureLtcAudit("observation.create", "LtcObservation", o.id, carestaffId, {
+      residentId: residentId(o.resident), topics: o.topics, flags: o.flags, attentionLevel: o.attentionLevel, status: o.status,
+    });
+    if (o.reviewDecision) {
+      await ensureLtcAudit("observation.review", "LtcObservation", o.id, managerId, {
+        decision: o.reviewDecision, reviewNote: o.reviewNote, status: "reviewed",
+      });
+    }
+    if (o.status === "closed") {
+      await ensureLtcAudit("observation.close", "LtcObservation", o.id, managerId, { status: "closed", closedAt: o.closedAt!.toISOString() });
+    }
+    // Workflow audit: one advance per traversed step after "recorded",
+    // plus a completion event for the closed ones.
+    const obsSteps = ["recorded", "reviewed", "task-created", "assigned", "acknowledged", "completed"];
+    const obsTargetIdx = obsSteps.indexOf(o.instanceStep);
+    for (const step of obsSteps.slice(1, obsTargetIdx + 1)) {
+      await ensureLtcAudit("workflow.advance", "WorkflowInstance", o.instanceId, carestaffId, { step },
+        (a) => (a as { step?: string } | null)?.step === step);
+    }
+    if (o.instanceStatus === "completed") {
+      await ensureLtcAudit("workflow.complete", "WorkflowInstance", o.instanceId, managerId, { status: "completed", via: "observation.close" });
+    }
+  }
+  // Linked follow-up tasks (same upsert + history + audit-backfill
+  // pattern as the referral tasks above).
+  for (const t of OBS_TASK_SEEDS) {
+    const existing = await db.task.findUnique({ where: { id: t.id } });
+    const data = {
+      organizationId: org.id,
+      facilityId: ltcFacility.id,
+      title: t.title,
+      status: t.status,
+      priority: t.priority,
+      module: "ltc",
+      dueAt: t.dueAt,
+      assigneeId: carestaffId,
+      createdById: carestaffId,
+      originShift: "Day 2026-12-06",
+      completedAt: t.completedAt,
+      completedNote: t.status === "done" ? "Done — checks done through the day." : null,
+      relatedEntityType: "observation",
+      relatedEntityId: t.observationId,
+    };
+    if (existing) {
+      await db.task.update({ where: { id: t.id }, data });
+    } else {
+      await db.task.create({ data: { id: t.id, ...data } });
+      for (const type of t.history) {
+        await db.taskEvent.create({
+          data: { taskId: t.id, organizationId: org.id, actorId: carestaffId, type, detail: null },
+        });
+      }
+    }
+    for (const type of t.history) {
+      const already = await db.auditEvent.findFirst({
+        where: { organizationId: org.id, entityType: "Task", entityId: t.id, action: `task.${type}` },
+        select: { id: true },
+      });
+      if (!already) {
+        await writeAuditEvent(db, {
+          organizationId: org.id,
+          facilityId: ltcFacility.id,
+          actorId: carestaffId,
+          action: `task.${type}`,
+          entityType: "Task",
+          entityId: t.id,
+          after: type === "created" ? { title: t.title, priority: t.priority } : { title: t.title, status: t.status },
+        });
+      }
+    }
+  }
+
+  // Three handovers: Dec 6 7:00 p.m. signed (all 5 items acked by
+  // Sofia, outgoing signed by Daniel 6:45 p.m., incoming signed by
+  // Sofia 7:00 p.m.), Dec 7 7:00 a.m. compiled unsigned (3 of 5
+  // acked), Dec 7 7:00 p.m. draft (no items — Compile is the demo
+  // action). Carried-over tasks are derived, not duplicated: the
+  // same 3 open LTC tasks (obs 1 open, obs 2, obs 3) appear in both
+  // compiled handovers.
+  const HANDOVER_SEEDS: {
+    id: string; shiftDate: Date; outgoingShift: string; incomingShift: string; boundaryAt: Date;
+    status: string; compiledById: string | null; compiledAt: Date | null;
+    outgoingSignedById: string | null; outgoingSignedAt: Date | null;
+    incomingSignedById: string | null; incomingSignedAt: Date | null;
+    supervisorNote: string | null;
+    items: { id: string; itemKey: string; title: string; detail: string; linkedObservationIds: string[]; linkedTaskIds: string[] }[];
+    acks: { id: string; itemKey: string; at: Date }[];
+  }[] = [
+    {
+      id: "90000000-0000-0000-0000-000000000001",
+      shiftDate: D("2026-12-06"), outgoingShift: "day", incomingShift: "night",
+      boundaryAt: new Date("2026-12-06T19:00:00-05:00"), status: "signed",
+      compiledById: managerId, compiledAt: new Date("2026-12-06T18:30:00-05:00"),
+      outgoingSignedById: managerId, outgoingSignedAt: new Date("2026-12-06T18:45:00-05:00"),
+      incomingSignedById: carestaffId, incomingSignedAt: new Date("2026-12-06T19:00:00-05:00"),
+      supervisorNote: "Harold's fall is the watch item overnight — checks every 2 hours.",
+      items: [
+        { id: "91000000-0000-0000-0000-000000000001", itemKey: "escalations", title: "Escalations — read these first", detail: "1 open escalation — Harold Bennett (Room 214), fall recorded Dec 6, 9:20 a.m. Follow-up task still open.", linkedObservationIds: ["80000000-0000-0000-0000-000000000001"], linkedTaskIds: ["10000000-0000-0000-0000-000000000018"] },
+        { id: "91000000-0000-0000-0000-000000000002", itemKey: "attention", title: "Residents needing attention", detail: "2 residents need attention — Margaret Ellis (eating much less) and Susan Okafor (skin change).", linkedObservationIds: ["80000000-0000-0000-0000-000000000002", "80000000-0000-0000-0000-000000000003"], linkedTaskIds: [] },
+        { id: "91000000-0000-0000-0000-000000000003", itemKey: "carried-tasks", title: "Tasks carried over to night shift", detail: "3 tasks carried over — help Harold move safely to the lounge; offer a light evening snack; check skin at 8:00 p.m. The 2-hour checks are done.", linkedObservationIds: [], linkedTaskIds: ["10000000-0000-0000-0000-000000000018", "10000000-0000-0000-0000-000000000019", "10000000-0000-0000-0000-000000000020"] },
+        { id: "91000000-0000-0000-0000-000000000004", itemKey: "contacts", title: "Who to call overnight", detail: "On call overnight — Daniel Chen (Facility Manager). Organization Admin Amara Osei is reachable for anything that needs her.", linkedObservationIds: [], linkedTaskIds: [] },
+        { id: "91000000-0000-0000-0000-000000000005", itemKey: "med-round", title: "Medication round", detail: "Evening round (8:00 p.m.) — 4 residents at Maple Grove LTC. List in the med room.", linkedObservationIds: [], linkedTaskIds: [] },
+      ],
+      acks: [
+        { id: "92000000-0000-0000-0000-000000000001", itemKey: "escalations", at: new Date("2026-12-06T18:55:00-05:00") },
+        { id: "92000000-0000-0000-0000-000000000002", itemKey: "attention", at: new Date("2026-12-06T18:56:00-05:00") },
+        { id: "92000000-0000-0000-0000-000000000003", itemKey: "carried-tasks", at: new Date("2026-12-06T18:57:00-05:00") },
+        { id: "92000000-0000-0000-0000-000000000004", itemKey: "contacts", at: new Date("2026-12-06T18:58:00-05:00") },
+        { id: "92000000-0000-0000-0000-000000000005", itemKey: "med-round", at: new Date("2026-12-06T18:59:00-05:00") },
+      ],
+    },
+    {
+      id: "90000000-0000-0000-0000-000000000002",
+      shiftDate: D("2026-12-07"), outgoingShift: "night", incomingShift: "day",
+      boundaryAt: new Date("2026-12-07T07:00:00-05:00"), status: "compiled",
+      compiledById: managerId, compiledAt: new Date("2026-12-07T06:50:00-05:00"),
+      outgoingSignedById: null, outgoingSignedAt: null,
+      incomingSignedById: null, incomingSignedAt: null,
+      supervisorNote: null,
+      items: [
+        { id: "91000000-0000-0000-0000-000000000006", itemKey: "escalations", title: "Escalations — read these first", detail: "1 open escalation — Harold Bennett (Room 214), fall recorded Dec 6. Follow-up task still open.", linkedObservationIds: ["80000000-0000-0000-0000-000000000001"], linkedTaskIds: ["10000000-0000-0000-0000-000000000018"] },
+        { id: "91000000-0000-0000-0000-000000000007", itemKey: "attention", title: "Residents needing attention", detail: "2 residents need attention — Margaret Ellis (eating much less) and Susan Okafor (skin change).", linkedObservationIds: ["80000000-0000-0000-0000-000000000002", "80000000-0000-0000-0000-000000000003"], linkedTaskIds: [] },
+        { id: "91000000-0000-0000-0000-000000000008", itemKey: "carried-tasks", title: "Tasks carried over to day shift", detail: "3 tasks carried over — help Harold move safely to the lounge; offer a light evening snack; check skin at 8:00 p.m.", linkedObservationIds: [], linkedTaskIds: ["10000000-0000-0000-0000-000000000018", "10000000-0000-0000-0000-000000000019", "10000000-0000-0000-0000-000000000020"] },
+        { id: "91000000-0000-0000-0000-000000000009", itemKey: "contacts", title: "Who to call today", detail: "On call today — Daniel Chen (Facility Manager). Organization Admin Amara Osei is reachable for anything that needs her.", linkedObservationIds: [], linkedTaskIds: [] },
+        { id: "91000000-0000-0000-0000-000000000010", itemKey: "med-round", title: "Medication round", detail: "Morning round (8:00 a.m.) — 4 residents at Maple Grove LTC. List in the med room.", linkedObservationIds: [], linkedTaskIds: [] },
+      ],
+      acks: [
+        { id: "92000000-0000-0000-0000-000000000006", itemKey: "escalations", at: new Date("2026-12-07T07:05:00-05:00") },
+        { id: "92000000-0000-0000-0000-000000000007", itemKey: "attention", at: new Date("2026-12-07T07:06:00-05:00") },
+        { id: "92000000-0000-0000-0000-000000000008", itemKey: "carried-tasks", at: new Date("2026-12-07T07:07:00-05:00") },
+      ],
+    },
+    {
+      id: "90000000-0000-0000-0000-000000000003",
+      shiftDate: D("2026-12-07"), outgoingShift: "day", incomingShift: "night",
+      boundaryAt: new Date("2026-12-07T19:00:00-05:00"), status: "draft",
+      compiledById: null, compiledAt: null,
+      outgoingSignedById: null, outgoingSignedAt: null,
+      incomingSignedById: null, incomingSignedAt: null,
+      supervisorNote: null,
+      items: [],
+      acks: [],
+    },
+  ];
+  for (const h of HANDOVER_SEEDS) {
+    // A signed handover from a previous seed is immutable — the
+    // trigger rejects ANY update to it or its items/acks, even an
+    // identical one. Skip the writes for it entirely (its rows are
+    // already the seeded ones, same stable ids); the audit backfill
+    // below is insert-only and still runs.
+    const existingHandover = await db.ltcShiftHandover.findUnique({ where: { id: h.id }, select: { status: true } });
+    const isSignedSeed = existingHandover?.status === "signed";
+    if (!isSignedSeed) {
+      await db.ltcShiftHandover.upsert({
+        where: { id: h.id },
+        update: {
+          organizationId: org.id, facilityId: ltcFacility.id, shiftDate: h.shiftDate,
+          outgoingShift: h.outgoingShift, incomingShift: h.incomingShift, boundaryAt: h.boundaryAt,
+          status: h.status, compiledById: h.compiledById, compiledAt: h.compiledAt,
+          outgoingSignedById: h.outgoingSignedById, outgoingSignedAt: h.outgoingSignedAt,
+          incomingSignedById: h.incomingSignedById, incomingSignedAt: h.incomingSignedAt,
+          supervisorNote: h.supervisorNote,
+        },
+        create: {
+          id: h.id, organizationId: org.id, facilityId: ltcFacility.id, shiftDate: h.shiftDate,
+          outgoingShift: h.outgoingShift, incomingShift: h.incomingShift, boundaryAt: h.boundaryAt,
+          status: h.status, compiledById: h.compiledById, compiledAt: h.compiledAt,
+          outgoingSignedById: h.outgoingSignedById, outgoingSignedAt: h.outgoingSignedAt,
+          incomingSignedById: h.incomingSignedById, incomingSignedAt: h.incomingSignedAt,
+          supervisorNote: h.supervisorNote,
+        },
+      });
+      for (const [idx, item] of h.items.entries()) {
+        await db.ltcHandoverItem.upsert({
+          where: { handoverId_itemKey: { handoverId: h.id, itemKey: item.itemKey } },
+          update: { organizationId: org.id, title: item.title, detail: item.detail, linkedObservationIds: item.linkedObservationIds, linkedTaskIds: item.linkedTaskIds, sortOrder: idx },
+          create: { id: item.id, organizationId: org.id, handoverId: h.id, itemKey: item.itemKey, title: item.title, detail: item.detail, linkedObservationIds: item.linkedObservationIds, linkedTaskIds: item.linkedTaskIds, sortOrder: idx },
+        });
+      }
+      for (const ack of h.acks) {
+        await db.ltcHandoverAcknowledgement.upsert({
+          where: { handoverId_itemKey: { handoverId: h.id, itemKey: ack.itemKey } },
+          update: { organizationId: org.id, acknowledgedById: carestaffId, acknowledgedAt: ack.at },
+          create: { id: ack.id, organizationId: org.id, handoverId: h.id, itemKey: ack.itemKey, acknowledgedById: carestaffId, acknowledgedAt: ack.at },
+        });
+        await ensureLtcAudit("handover.acknowledge", "LtcShiftHandover", h.id, carestaffId, { itemKey: ack.itemKey, acknowledgedAt: ack.at.toISOString() },
+          (a) => (a as { itemKey?: string } | null)?.itemKey === ack.itemKey);
+      }
+    }
+    if (h.status !== "draft") {
+      await ensureLtcAudit("handover.create", "LtcShiftHandover", h.id, h.compiledById!, {
+        shiftDate: h.shiftDate.toISOString(), outgoingShift: h.outgoingShift, incomingShift: h.incomingShift, boundaryAt: h.boundaryAt.toISOString(),
+      });
+      await ensureLtcAudit("handover.compile", "LtcShiftHandover", h.id, h.compiledById!, { compiledAt: h.compiledAt!.toISOString(), itemCount: h.items.length });
+    }
+    if (h.outgoingSignedById) {
+      await ensureLtcAudit("handover.sign-outgoing", "LtcShiftHandover", h.id, h.outgoingSignedById, { signedAt: h.outgoingSignedAt!.toISOString() });
+    }
+    if (h.incomingSignedById) {
+      await ensureLtcAudit("handover.sign-incoming", "LtcShiftHandover", h.id, h.incomingSignedById, { signedAt: h.incomingSignedAt!.toISOString() });
+    }
+  }
+
   await db.communicationEvent.createMany({
     data: [
       { id: "30000000-0000-0000-0000-000000000001", organizationId: org.id, facilityId: facilityByName["Riverside Clinic"].id, kind: "call", direction: "inbound", subject: "Family called about a referral", summary: "A family member called to ask about a referral letter.", recordedById: users["reception@maple-grove.demo"].id, at: new Date("2026-12-06T09:41:00-05:00") },
@@ -698,7 +1123,9 @@ async function main(): Promise<void> {
   // Note: processing the vague LTC note above already notified the
   // facility manager (1 notification), so the reconcile total is 4
   // before the Phase 3 referral rows below (5 more: one per created
-  // referral that needs a task, plus the REF-1045 breach notice).
+  // referral that needs a task, plus the REF-1045 breach notice) and
+  // the Phase 4 LTC rows (2 more: the fall-flag review notice and
+  // the compiled-handover acknowledgement notice).
   await db.notification.createMany({
     data: [
       { organizationId: org.id, userId: users["carestaff@maple-grove.demo"].id, kind: "action", text: "1 task needs attention in Unit 2B.", targetScreen: "/app/tasks" },
@@ -709,6 +1136,11 @@ async function main(): Promise<void> {
       { organizationId: org.id, userId: adminUser.id, kind: "action", text: "A referral needs a task assigned. Open Clinic Operations to see it.", targetScreen: "/app/clinics/referrals/40000000-0000-0000-0000-000000000013", targetEntityId: "40000000-0000-0000-0000-000000000013" },
       { organizationId: org.id, userId: adminUser.id, kind: "warning", text: "A referral is overdue. Open Clinic Operations to see it.", targetScreen: "/app/clinics/referrals/40000000-0000-0000-0000-000000000013", targetEntityId: "40000000-0000-0000-0000-000000000013" },
       { organizationId: org.id, userId: adminUser.id, kind: "action", text: "A referral needs a task assigned. Open Clinic Operations to see it.", targetScreen: "/app/clinics/referrals/40000000-0000-0000-0000-000000000015", targetEntityId: "40000000-0000-0000-0000-000000000015" },
+      // Phase 4: fall-flag review notice (pointer only — no resident
+      // name, room or flag in the text) and the compiled-handover
+      // acknowledgement notice for the incoming shift.
+      { organizationId: org.id, userId: users["manager@maple-grove.demo"].id, kind: "warning", text: "A flagged observation needs review at Maple Grove LTC.", targetScreen: "/app/ltc?status=needs-review", targetEntityId: "80000000-0000-0000-0000-000000000005" },
+      { organizationId: org.id, userId: users["carestaff@maple-grove.demo"].id, kind: "action", text: "A shift handover is ready for acknowledgement at Maple Grove LTC.", targetScreen: "/app/ltc/handovers/90000000-0000-0000-0000-000000000002", targetEntityId: "90000000-0000-0000-0000-000000000002" },
     ],
   });
 
@@ -742,9 +1174,12 @@ async function main(): Promise<void> {
     referrals: await db.clinicReferral.count({ where: { organizationId: org.id } }),
     followUps: await db.referralFollowUp.count({ where: { organizationId: org.id } }),
     appointments: await db.clinicAppointmentReference.count({ where: { organizationId: org.id } }),
+    observations: await db.ltcObservation.count({ where: { organizationId: org.id } }),
+    handovers: await db.ltcShiftHandover.count({ where: { organizationId: org.id } }),
+    residents: await db.ltcResidentReference.count({ where: { organizationId: org.id } }),
   };
   const chain = await verifyAuditChain(db, org.id);
-  const expected = { orgs: 1, facilities: 2, locations: 4, departments: 4, users: 7, roles: 6, tasks: 16, taskEvents: 33, notifications: 9, templates: 2, communications: 4, documents: 8, aiJobs: 16, workflowInstances: 5, referrals: 5, followUps: 5, appointments: 1 };
+  const expected = { orgs: 1, facilities: 2, locations: 4, departments: 4, users: 7, roles: 6, tasks: 20, taskEvents: 41, notifications: 11, templates: 2, communications: 4, documents: 8, aiJobs: 16, workflowInstances: 11, referrals: 5, followUps: 5, appointments: 1, observations: 6, handovers: 3, residents: 4 };
   // Tasks / task events are ">=" not "===": the seed never deletes
   // tasks, so a user-created task (e.g. the live-UAT "UAT check Phase
   // 2" task on hosted) survives the re-seed and adds its own rows.
@@ -774,8 +1209,11 @@ async function main(): Promise<void> {
     counts.referrals === expected.referrals &&
     counts.followUps === expected.followUps &&
     counts.appointments === expected.appointments &&
+    counts.observations === expected.observations &&
+    counts.handovers === expected.handovers &&
+    counts.residents === expected.residents &&
     chain.ok;
-  const line = `Seed reconciles: ${counts.orgs} org · ${counts.facilities} facilities · ${counts.locations} locations · ${counts.departments} departments · ${counts.users} users · ${counts.roles} roles (${counts.permissions} permissions) · ${counts.tasks} tasks (${counts.taskEvents} history events) · ${counts.notifications} notifications · ${counts.templates} workflow templates · ${counts.communications} communication events · ${counts.documents} documents (${counts.aiJobs} AI jobs) · ${counts.workflowInstances} workflow ${counts.workflowInstances === 1 ? "instance" : "instances"} · ${counts.referrals} referrals (${counts.followUps} follow-ups, ${counts.appointments} appointment) · audit chain ${chain.ok ? `OK (${chain.checked} events)` : "BROKEN"}.`;
+  const line = `Seed reconciles: ${counts.orgs} org · ${counts.facilities} facilities · ${counts.locations} locations · ${counts.departments} departments · ${counts.users} users · ${counts.roles} roles (${counts.permissions} permissions) · ${counts.tasks} tasks (${counts.taskEvents} history events) · ${counts.notifications} notifications · ${counts.templates} workflow templates · ${counts.communications} communication events · ${counts.documents} documents (${counts.aiJobs} AI jobs) · ${counts.workflowInstances} workflow ${counts.workflowInstances === 1 ? "instance" : "instances"} · ${counts.referrals} referrals (${counts.followUps} follow-ups, ${counts.appointments} appointment) · ${counts.observations} observations · ${counts.handovers} handovers · ${counts.residents} residents · audit chain ${chain.ok ? `OK (${chain.checked} events)` : "BROKEN"}.`;
   console.log(line);
   if (!ok) {
     console.error("Seed self-check FAILED — counts do not match the expected demo tenant.");

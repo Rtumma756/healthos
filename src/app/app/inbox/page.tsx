@@ -24,12 +24,16 @@ const KIND_LABEL: Record<InboxKind, string> = {
   "ai-job": "AI review",
   notification: "Notification",
   referral: "Referral",
+  observation: "Observation",
+  handover: "Handover",
 };
 
 function kindPill(kind: InboxKind) {
   if (kind === "ai-job") return <StatusPill variant="warning">AI review</StatusPill>;
   if (kind === "document") return <StatusPill variant="info">Document</StatusPill>;
   if (kind === "referral") return <StatusPill variant="warning">Referral</StatusPill>;
+  if (kind === "observation") return <StatusPill variant="warning">Observation</StatusPill>;
+  if (kind === "handover") return <StatusPill variant="info">Handover</StatusPill>;
   if (kind === "task") return <StatusPill variant="neutral">Task</StatusPill>;
   if (kind === "communication") return <StatusPill variant="neutral">Message</StatusPill>;
   return <StatusPill variant="neutral">Notification</StatusPill>;
@@ -56,7 +60,7 @@ export default async function InboxPage({
     <div>
       <PageHeader
         title="Inbox"
-        sub="Everything waiting for attention — messages, tasks, documents to review, AI work that needs a human, and referrals that need a task or are overdue — clinic first."
+        sub="Everything waiting for attention — messages, tasks, documents to review, AI work that needs a human, referrals that need a task or are overdue, observations that need review, and handovers waiting for a signature — clinic first."
       />
       <ListToolbar
         searchPlaceholder="Search the inbox…"
@@ -83,6 +87,8 @@ export default async function InboxPage({
               { value: "document", label: "Documents" },
               { value: "ai-job", label: "AI review" },
               { value: "referral", label: "Referrals" },
+              { value: "observation", label: "Observations" },
+              { value: "handover", label: "Handovers" },
               { value: "notification", label: "Notifications" },
             ],
           },

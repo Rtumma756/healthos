@@ -42,6 +42,21 @@ import {
 } from "./services/referrals";
 import { markAllNotificationsRead, markNotificationRead } from "./services/notifications";
 import { getInboxItems, relatedLinkForInboxItem } from "./services/inbox";
+import {
+  closeObservation,
+  dueDateForHowSoon,
+  recordObservation,
+  reopenObservation,
+  reviewObservation,
+  updateObservation,
+} from "./services/observations";
+import {
+  acknowledgeHandoverItem,
+  compileHandover,
+  recordHandoverCorrection,
+  signHandoverIncoming,
+  signHandoverOutgoing,
+} from "./services/handovers";
 import type { SessionContext } from "./auth";
 
 async function authed(): Promise<SessionContext | ActionState> {
@@ -528,6 +543,218 @@ export async function reopenReferralAction(_prev: ActionState, fd: FormData): Pr
   revalidatePath("/app/clinics");
   revalidatePath(`/app/clinics/referrals/${id}`);
   return okState("Referral reopened.");
+}
+
+// ---------- Observations + handovers (Phase 4) ----------
+
+export async function recordObservationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const residentReferenceId = formStr(fd, "residentReferenceId");
+  const topics = fd.getAll("topics").map((v) => String(v));
+  const flags = fd.getAll("flags").map((v) => String(v));
+  const note = formStr(fd, "note");
+  if (!residentReferenceId) return { ok: false, message: "Choose a resident first." };
+  const db = getDb();
+  try {
+    const { id, status } = await recordObservation(db, ctx, {
+      residentReferenceId,
+      topics,
+      flags,
+      note: note || undefined,
+      shiftLabel: formStr(fd, "shiftLabel") || undefined,
+    });
+    // Wizard step 3: an optional follow-up task, same save.
+    if (formStr(fd, "followUp") === "on") {
+      const howSoon = formStr(fd, "howSoon") || "Today";
+      const title = formStr(fd, "followUpTitle") || "Follow up on an observation";
+      const facilityId = (await db.ltcObservation.findUnique({ where: { id }, select: { facilityId: true } }))?.facilityId;
+      await createTask(db, ctx, {
+        title,
+        description: note ? `Follow-up on an observation: ${note}`.slice(0, 500) : "Follow-up on an observation.",
+        priority: flags.includes("Fall") ? "urgent" : "medium",
+        module: "ltc",
+        facilityId,
+        dueAt: dueDateForHowSoon(howSoon),
+        assigneeId: formStr(fd, "assigneeId") || undefined,
+        relatedEntityType: "observation",
+        relatedEntityId: id,
+      });
+      revalidatePath("/app/tasks");
+    }
+    revalidatePath("/app/ltc");
+    revalidatePath("/app/inbox");
+    return okState(
+      status === "reviewed"
+        ? "Observation saved — routine, no flags, so it is complete. Add another, or open the handover."
+        : "Observation saved — it is waiting for a Facility Manager or Organization Admin to review it.",
+    );
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function reviewObservationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  const decision = formStr(fd, "decision");
+  if (!id || !decision) return { ok: false, message: "Choose what happens next: no action, create a follow-up task, or escalate." };
+  try {
+    await reviewObservation(getDb(), ctx, id, {
+      decision,
+      attentionLevel: formStr(fd, "attentionLevel") || undefined,
+      reviewNote: formStr(fd, "reviewNote") || undefined,
+    });
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/ltc");
+  revalidatePath(`/app/ltc/observations/${id}`);
+  revalidatePath("/app/inbox");
+  return okState("Observation reviewed.");
+}
+
+export async function updateObservationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose an observation first." };
+  try {
+    await updateObservation(getDb(), ctx, id, {
+      topics: fd.getAll("topics").map((v) => String(v)),
+      flags: fd.getAll("flags").map((v) => String(v)),
+      note: formStr(fd, "note") || undefined,
+      editReason: formStr(fd, "editReason") || undefined,
+    });
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/ltc");
+  revalidatePath(`/app/ltc/observations/${id}`);
+  return okState("Observation updated.");
+}
+
+export async function closeObservationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose an observation first." };
+  try {
+    await closeObservation(getDb(), ctx, id);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/ltc");
+  revalidatePath(`/app/ltc/observations/${id}`);
+  return okState("Observation closed.");
+}
+
+export async function reopenObservationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  const reason = formStr(fd, "reason");
+  if (!id || !reason) return { ok: false, message: "Say why this observation is reopened." };
+  try {
+    await reopenObservation(getDb(), ctx, id, reason);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/ltc");
+  revalidatePath(`/app/ltc/observations/${id}`);
+  return okState("Observation reopened.");
+}
+
+export async function compileHandoverAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const facilityId = formStr(fd, "facilityId");
+  const shiftDateRaw = formStr(fd, "shiftDate");
+  const outgoingShift = formStr(fd, "outgoingShift");
+  if (!facilityId || !shiftDateRaw || !outgoingShift) {
+    return { ok: false, message: "Choose a facility, a date and the outgoing shift." };
+  }
+  const shiftDate = new Date(`${shiftDateRaw}T00:00:00.000Z`);
+  if (Number.isNaN(shiftDate.getTime())) return { ok: false, message: "That date does not look right." };
+  try {
+    const { id } = await compileHandover(getDb(), ctx, {
+      facilityId,
+      shiftDate,
+      outgoingShift,
+      supervisorNote: formStr(fd, "supervisorNote") || undefined,
+    });
+    revalidatePath("/app/ltc/handovers");
+    redirect(`/app/ltc/handovers/${id}`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function acknowledgeHandoverItemAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  const itemKey = formStr(fd, "itemKey");
+  if (!id || !itemKey) return { ok: false, message: "Choose a handover item first." };
+  try {
+    await acknowledgeHandoverItem(getDb(), ctx, id, itemKey);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath(`/app/ltc/handovers/${id}`);
+  return okState("Item acknowledged.");
+}
+
+export async function signHandoverOutgoingAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose a handover first." };
+  try {
+    await signHandoverOutgoing(getDb(), ctx, id);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath(`/app/ltc/handovers/${id}`);
+  return okState("Outgoing signature recorded.");
+}
+
+export async function signHandoverIncomingAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose a handover first." };
+  try {
+    await signHandoverIncoming(getDb(), ctx, id);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath(`/app/ltc/handovers/${id}`);
+  return okState("Handover signed — it is now locked.");
+}
+
+export async function recordHandoverCorrectionAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  const residentReferenceId = formStr(fd, "residentReferenceId");
+  const note = formStr(fd, "note");
+  if (!id || !residentReferenceId || !note) {
+    return { ok: false, message: "Choose a resident and write what the correction is." };
+  }
+  try {
+    await recordHandoverCorrection(getDb(), ctx, id, {
+      residentReferenceId,
+      topics: fd.getAll("topics").map((v) => String(v)),
+      flags: fd.getAll("flags").map((v) => String(v)),
+      note,
+    });
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath(`/app/ltc/handovers/${id}`);
+  return okState("Correction recorded as a new observation — the signed handover is unchanged.");
 }
 
 // ---------- Create a task from an inbox item ----------
