@@ -9,7 +9,7 @@ import { getDb } from "@/lib/db";
 import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "@/lib/access";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { PersonCell } from "@/components/avatar";
-import { taskPill } from "@/components/task-pill";
+import { priorityPill, taskPill } from "@/components/task-pill";
 
 export const dynamic = "force-dynamic";
 
@@ -113,7 +113,8 @@ export default async function FacilityDetailPage({ params }: { params: Promise<{
                   <tr className="border-b border-border text-left text-ink-3">
                     <th className="py-2 pr-2 font-semibold">Task</th>
                     <th className="py-2 pr-2 font-semibold">Assigned to</th>
-                    <th className="py-2 font-semibold">Status</th>
+                    <th className="py-2 pr-2 font-semibold">Status</th>
+                    <th className="py-2 font-semibold">Priority</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -127,8 +128,11 @@ export default async function FacilityDetailPage({ params }: { params: Promise<{
                       <td data-label="Assigned to" className="py-2 pr-2">
                         {t.assignee ? <PersonCell name={t.assignee.name} /> : <span className="text-ink-2">Needs an owner</span>}
                       </td>
-                      <td data-label="Status" className="py-2">
-                        {taskPill(t.status, t.priority)}
+                      <td data-label="Status" className="py-2 pr-2">
+                        {taskPill(t.status)}
+                      </td>
+                      <td data-label="Priority" className="py-2">
+                        {priorityPill(t.priority)}
                       </td>
                     </tr>
                   ))}

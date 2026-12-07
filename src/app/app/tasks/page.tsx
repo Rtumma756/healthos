@@ -10,13 +10,11 @@ import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { ListToolbar } from "@/components/list-toolbar";
 import { PersonCell } from "@/components/avatar";
-import { taskPill } from "@/components/task-pill";
-import { createTaskAction } from "@/lib/actions";
-import { TaskForm } from "./task-form";
+import { priorityPill, taskPill } from "@/components/task-pill";
 
 export const dynamic = "force-dynamic";
 
-export { taskPill } from "@/components/task-pill";
+export { priorityPill, taskPill } from "@/components/task-pill";
 
 export default async function TasksPage({
   searchParams,
@@ -33,7 +31,7 @@ export default async function TasksPage({
   const facilityFilter =
     params.facility && allowed.includes(params.facility) ? params.facility : "";
   const scope = { organizationId: ctx.user.organizationId, facilityId: { in: allowed } };
-  const [tasks, facilities, people] = await Promise.all([
+  const [tasks, facilities] = await Promise.all([
     db.task.findMany({
       where: {
         ...scope,
@@ -48,7 +46,6 @@ export default async function TasksPage({
       where: { organizationId: ctx.user.organizationId, id: { in: allowed } },
       orderBy: { name: "asc" },
     }),
-    db.user.findMany({ where: { organizationId: ctx.user.organizationId }, orderBy: { name: "asc" } }),
   ]);
   const canCreate = hasPermission(ctx.user.roles, "tasks", "create");
   const filtered = statusFilter || q || facilityFilter;
@@ -87,12 +84,12 @@ export default async function TasksPage({
         count={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`}
         action={
           canCreate ? (
-            <a
-              href="#add-task"
+            <Link
+              href="/app/tasks/new"
               className="inline-flex min-h-10 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               + New task
-            </a>
+            </Link>
           ) : undefined
         }
         clearHref={filtered ? "/app/tasks" : undefined}
@@ -104,7 +101,7 @@ export default async function TasksPage({
           body={
             filtered
               ? "Nothing matches this search or filter. Clear it, or try different words."
-              : "No tasks yet. Create the first one below — give it a title, a home, and someone to do it."
+              : "No tasks yet. Use the + New task button above — give it a title, a home, and someone to do it."
           }
         />
       ) : (
@@ -116,7 +113,8 @@ export default async function TasksPage({
                 <th className="py-2 pr-2 font-semibold">Where</th>
                 <th className="py-2 pr-2 font-semibold">Assigned to</th>
                 <th className="py-2 pr-2 font-semibold">Due</th>
-                <th className="py-2 font-semibold">Status</th>
+                <th className="py-2 pr-2 font-semibold">Status</th>
+                <th className="py-2 font-semibold">Priority</th>
               </tr>
             </thead>
             <tbody>
@@ -140,26 +138,16 @@ export default async function TasksPage({
                   <td data-label="Due" className="py-2 pr-2">
                     {t.dueAt ? new Date(t.dueAt).toLocaleDateString("en-CA") : "No due date"}
                   </td>
-                  <td data-label="Status" className="py-2">
-                    {taskPill(t.status, t.priority)}
+                  <td data-label="Status" className="py-2 pr-2">
+                    {taskPill(t.status)}
+                  </td>
+                  <td data-label="Priority" className="py-2">
+                    {priorityPill(t.priority)}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </Card>
-      )}
-
-      {canCreate && (
-        <Card id="add-task" className="mt-4 scroll-mt-4 p-4">
-          <h2 className="text-h2">Add a task</h2>
-          <div className="mt-3">
-            <TaskForm
-              action={createTaskAction}
-              facilities={facilities.map((f) => ({ id: f.id, name: f.name }))}
-              people={people.map((p) => ({ id: p.id, name: p.name }))}
-            />
-          </div>
         </Card>
       )}
     </div>

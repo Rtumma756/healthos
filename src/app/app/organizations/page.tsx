@@ -5,6 +5,7 @@
 // organisation facts live in a right-side details rail.
 import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
+import { facilityIdsFor } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { ListToolbar } from "@/components/list-toolbar";
@@ -26,8 +27,14 @@ export default async function OrganizationPage({
   if (!org) return <EmptyState title="Organisation not found" body="Your account is not attached to an organisation. Ask your Organization Admin for help." />;
   const params = (await searchParams) ?? {};
   const q = (params.q ?? "").trim();
+  // Facility count is scoped to what the caller can see (facilityIdsFor:
+  // Organization Admin sees all; everyone else only their access rows),
+  // matching the Dashboard "Facilities you can see" KPI. People and
+  // roles stay org-wide, matching the Dashboard "People in your
+  // organisation" count.
+  const allowed = await facilityIdsFor(db, ctx);
   const [facilities, users, roles] = await Promise.all([
-    db.facility.count({ where: { organizationId: org.id } }),
+    db.facility.count({ where: { organizationId: org.id, id: { in: allowed } } }),
     db.user.count({ where: { organizationId: org.id } }),
     db.role.count({ where: { organizationId: org.id } }),
   ]);
@@ -46,7 +53,7 @@ export default async function OrganizationPage({
     <div>
       <PageHeader
         title={org.name}
-        sub={`${org.kind === "mixed" ? "Clinic + LTC" : org.kind} · ${org.province} · ${org.timezone} — ${facilities} ${facilities === 1 ? "facility" : "facilities"} · ${users} ${users === 1 ? "person" : "people"} · ${roles} roles`}
+        sub={`${org.kind === "mixed" ? "Clinic + LTC" : org.kind} · ${org.province} · ${org.timezone} — ${facilities} ${facilities === 1 ? "facility you can see" : "facilities you can see"} · ${users} ${users === 1 ? "person" : "people"} · ${roles} roles`}
       />
 
       <div className="grid gap-4 min-[840px]:grid-cols-[minmax(0,1fr)_320px]">
@@ -111,7 +118,7 @@ export default async function OrganizationPage({
                 <dd>{org.timezone}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-ink-2">Facilities</dt>
+                <dt className="text-ink-2">Facilities you can see</dt>
                 <dd className="font-semibold">{facilities}</dd>
               </div>
               <div className="flex justify-between gap-4">

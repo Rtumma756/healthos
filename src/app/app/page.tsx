@@ -10,16 +10,9 @@ import { hasPermission } from "@/lib/permissions";
 import { Card, PageHeader } from "@/components/ui";
 import { KpiCard, StatusPill } from "@/components/design-system";
 import { PersonCell } from "@/components/avatar";
+import { priorityPill, taskPill } from "@/components/task-pill";
 
 export const dynamic = "force-dynamic";
-
-function taskPill(status: string, priority: string) {
-  if (priority === "urgent") return <StatusPill variant="danger">Urgent</StatusPill>;
-  if (status === "done") return <StatusPill variant="success">Done</StatusPill>;
-  if (priority === "high") return <StatusPill variant="warning">High priority</StatusPill>;
-  if (status === "in-progress") return <StatusPill variant="info">In progress</StatusPill>;
-  return <StatusPill variant="neutral">Open</StatusPill>;
-}
 
 export default async function DashboardPage() {
   const ctx = await requireSession();
@@ -95,7 +88,8 @@ export default async function DashboardPage() {
                   <th className="py-2 pr-2 font-semibold">Task</th>
                   <th className="py-2 pr-2 font-semibold">Where</th>
                   <th className="py-2 pr-2 font-semibold">Assigned to</th>
-                  <th className="py-2 font-semibold">Status</th>
+                  <th className="py-2 pr-2 font-semibold">Status</th>
+                  <th className="py-2 font-semibold">Priority</th>
                 </tr>
               </thead>
               <tbody>
@@ -110,7 +104,8 @@ export default async function DashboardPage() {
                     <td data-label="Assigned to" className="py-2 pr-2">
                       {t.assignee ? <PersonCell name={t.assignee.name} /> : <span className="text-ink-2">Needs an owner</span>}
                     </td>
-                    <td data-label="Status" className="py-2">{taskPill(t.status, t.priority)}</td>
+                    <td data-label="Status" className="py-2 pr-2">{taskPill(t.status)}</td>
+                    <td data-label="Priority" className="py-2">{priorityPill(t.priority)}</td>
                   </tr>
                 ))}
               </tbody>

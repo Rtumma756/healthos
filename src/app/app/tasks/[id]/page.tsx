@@ -13,7 +13,7 @@ import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { StatusPill } from "@/components/design-system";
 import { PersonCell } from "@/components/avatar";
-import { taskPill } from "@/components/task-pill";
+import { priorityPill, taskPill } from "@/components/task-pill";
 import { durationLabel } from "@/lib/format";
 import { transitionTaskAction } from "@/lib/actions";
 import { ActionForm } from "@/components/action-form";
@@ -70,7 +70,8 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
         <div className="min-w-0 space-y-4">
           <Card className="p-4">
             <div className="flex flex-wrap items-center gap-2">
-              {taskPill(task.status, task.priority)}
+              {taskPill(task.status)}
+              {priorityPill(task.priority)}
               {task.escalated && <StatusPill variant="danger">Escalated</StatusPill>}
             </div>
             {task.description ? <p className="mt-3 text-sm">{task.description}</p> : null}
@@ -186,6 +187,10 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Due</dt>
                 <dd>{task.dueAt ? new Date(task.dueAt).toLocaleDateString("en-CA") : "No due date"}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-ink-2">Priority</dt>
+                <dd>{priorityPill(task.priority)}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Last modified</dt>
