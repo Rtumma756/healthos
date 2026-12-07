@@ -3,6 +3,17 @@
 @import "../components/design-system/tokens-healthos.css";
 @import "../components/design-system/components.css";
 
+/* QA D2: the audit chain-status pill carries a long unbroken string
+   (BROKEN at <uuid> — reason) and .ds-pill is white-space: nowrap, so
+   /app/audit overflowed at 390px. .ds-pill-wrap lets it wrap and break
+   anywhere instead. Kept here (not in the synced components.css) so the
+   design-system files stay byte-identical to the registry. */
+.ds-pill.ds-pill-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
 /* HealthOS design tokens — HEALTHOS.md §1–2.
    Brand: deep clinical teal #0e6b62 (6.37:1 on white). One accent +
    muted neutrals; status is NEVER colour alone (always a text label).

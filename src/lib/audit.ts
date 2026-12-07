@@ -31,7 +31,38 @@ export const GENESIS_HASH = "GENESIS";
 export function canonicalJson(value: unknown): string {
   if (value == null) return "";
   if (typeof value === "string") return value;
-  return JSON.stringify(value);
+  return canonicalValue(value);
+}
+
+// Recursive sorted-key canonicalisation. Strings are JSON-quoted here
+// (unlike the top-level string case above, which the old function
+// returned raw): nested strings must be quoted, or the output differs
+// from JSON.stringify on order-preserving payloads and pre-fix rows
+// stop verifying. canonicalValue(value) === JSON.stringify(value)
+// whenever value's keys are already in sorted order, so old rows whose
+// JSONB order matches their insertion order keep verifying, while rows
+// whose keys JSONB reordered now hash identically on write and verify.
+function canonicalValue(value: unknown): string {
+  if (value == null) return "null";
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "number" || typeof value === "boolean") return JSON.stringify(value);
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => (v === undefined ? "null" : canonicalValue(v))).join(",")}]`;
+  }
+  if (typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    // Postgres JSONB normalises object key order on read-back, so plain
+    // JSON.stringify (insertion order) hashes differently after a
+    // round-trip and verifyAuditChain() reports a false break. Sort keys
+    // recursively so the write path and the verify path hash identically
+    // no matter what order the keys come back in.
+    const keys = Object.keys(obj)
+      .filter((k) => obj[k] !== undefined)
+      .sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalValue(obj[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
 export function computeAuditHash(input: {

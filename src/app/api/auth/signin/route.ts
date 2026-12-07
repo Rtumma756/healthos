@@ -24,12 +24,24 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "No database is connected yet." }, { status: 503 });
   }
-  const result = await signIn(db, email, password, {
-    userAgent: req.headers.get("user-agent") ?? undefined,
-    ipAddress: req.headers.get("x-forwarded-for") ?? undefined,
-  });
+  let result;
+  try {
+    result = await signIn(db, email, password, {
+      userAgent: req.headers.get("user-agent") ?? undefined,
+      ipAddress: req.headers.get("x-forwarded-for") ?? undefined,
+    });
+  } catch {
+    // DB unreachable (or any DB error mid-sign-in): 503 like the other
+    // routes, not an empty 500 (QA D6).
+    return NextResponse.json({ error: "No database is connected yet." }, { status: 503 });
+  }
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 401 });
-  const user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
+  let user = null;
+  try {
+    user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
+  } catch {
+    return NextResponse.json({ error: "No database is connected yet." }, { status: 503 });
+  }
   if (user) {
     await writeAuditEvent(db, {
       organizationId: user.organizationId,

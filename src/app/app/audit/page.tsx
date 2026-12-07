@@ -60,7 +60,10 @@ export default async function AuditPage() {
         {chain.ok ? (
           <StatusPill variant="success">Verified — {chain.checked} events, no breaks</StatusPill>
         ) : (
-          <StatusPill variant="danger">BROKEN at {chain.brokenAtId} — {chain.reason}</StatusPill>
+          <StatusPill variant="danger" className="ds-pill-wrap">
+            BROKEN — {chain.reason}
+            <span className="block">Row {chain.brokenAtId}</span>
+          </StatusPill>
         )}
       </p>
       {events.length === 0 ? (

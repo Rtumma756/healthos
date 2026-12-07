@@ -15,8 +15,8 @@ if (existsSync(envFile)) {
 export default defineConfig({
   test: {
     environment: "node",
-    testTimeout: 30000,
-    hookTimeout: 60000,
+    testTimeout: 60000,
+    hookTimeout: 120000,
     // DB tests share one test database with throwaway orgs; run files
     // sequentially to avoid interleaved migrations/seeds.
     poolOptions: { forks: { singleFork: true } },

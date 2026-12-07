@@ -31,6 +31,10 @@ beforeAll(async () => {
   const facB = await db.facility.create({ data: { organizationId: orgB, name: "B Facility", kind: "ltc" } });
   await db.task.create({ data: { organizationId: orgB, facilityId: facB.id, title: "B secret task", status: "open", priority: "high", module: "ltc" } });
   // The restricted role gets SELECT on any tables created since setup.
+  // NOTE: `prisma migrate reset` recreates the database, which drops
+  // the restricted role's USAGE grant on schema public — re-grant it
+  // here so the suite stays green after any reset (D1 re-seed, Dec 2026).
+  await db.$executeRaw`GRANT USAGE ON SCHEMA public TO healthos_rls`;
   await db.$executeRaw`GRANT SELECT ON ALL TABLES IN SCHEMA public TO healthos_rls`;
   rlsPool = new Pool({ connectionString: RLS_URL });
 });

@@ -4,6 +4,10 @@
 // Run: node scripts/smoke.mjs  (server must be up on :3101)
 // Lives in the repo (not /tmp) so a VM restart cannot lose it.
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+const smokeDir = dirname(fileURLToPath(import.meta.url));
 const requireHos = createRequire("/home/hatch/workspace/healthos-app/package.json");
 const requireCrm = createRequire("/home/hatch/workspace/crm/package.json");
 const { authenticator } = requireHos("otplib");
@@ -36,14 +40,17 @@ async function fetchWithCookies(url, opts = {}) {
 
 async function signIn(email, password) {
   jar.clear();
+  const t0 = Date.now();
   const res = await fetchWithCookies(`${BASE}/api/auth/signin`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   });
+  signInTimings.push(`${email.split("@")[0]} ${Date.now() - t0}ms (HTTP ${res.status})`);
   const data = await res.json().catch(() => ({}));
   return { res, data };
 }
+const signInTimings = [];
 
 try {
   // ---------- 1. public pages ----------
@@ -138,6 +145,16 @@ try {
       body: JSON.stringify({ code: authenticator.generate(adminSecret) }),
     });
     check("admin TOTP verify 200", v.status === 200);
+    // QA D1 repro, as a smoke step: create a facility through the real
+    // service layer (after: { name, kind } round-trips through JSONB)
+    // and verify the audit chain — the /app/audit page check below must
+    // then show Verified.
+    try {
+      const out = execFileSync("npx", ["tsx", join(smokeDir, "smoke-facility-audit.ts")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      check("facility create via service + audit chain verifies", /audit chain OK/.test(out), out.trim());
+    } catch (e) {
+      check("facility create via service + audit chain verifies", false, (e.stdout || e.stderr || e.message || "").trim().slice(0, 300));
+    }
     adminCookie = [...jar.entries()].map(([k, val]) => `${k}=${val}`).join("; ");
     for (const p of ["/app", "/app/tasks", "/app/facilities", "/app/locations", "/app/departments", "/app/organizations", "/app/audit", "/app/settings", "/app/clinics", "/app/ltc"]) {
       const r = await fetchWithCookies(`${BASE}${p}`);
@@ -167,7 +184,7 @@ try {
     for (const [label, width] of [["desktop", 1440], ["phone", 390]]) {
       const page = await context.newPage();
       await page.setViewportSize({ width, height: 844 });
-      for (const path of ["/", "/auth/signin", "/app", "/app/tasks", "/app/facilities"]) {
+      for (const path of ["/", "/auth/signin", "/app", "/app/tasks", "/app/facilities", "/app/audit"]) {
         await page.goto(`${BASE}${path}`, { waitUntil: "networkidle" });
         const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
         check(`viewport ${label} ${path}: no horizontal overflow`, m.sw <= m.iw, `scrollWidth=${m.sw} innerWidth=${m.iw}`);
@@ -180,5 +197,5 @@ try {
   check(`harness error: ${e.message}`, false);
 }
 
-console.log(`\n${results.join("\n")}\n\nSMOKE: ${pass} passed, ${fail} failed`);
+console.log(`\n${results.join("\n")}\n\nSign-in latency (HTTP, this VM): ${signInTimings.join(" | ") || "n/a"}\n\nSMOKE: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

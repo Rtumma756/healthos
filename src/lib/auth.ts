@@ -22,9 +22,22 @@ import { getDb } from "./db";
 export const SESSION_COOKIE = "healthos-session";
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const BCRYPT_ROUNDS = 12;
+// Tests hash a password per user created (helpers makeUser) and bcryptjs
+// is very slow on this VM (~13 s per hash at cost 12, ~8–17 s per
+// compare), which timed out the shipped suite at the default 30 s limit
+// (QA D3). Cost 4 in the TEST environment only keeps the suite fast; the
+// production path stays at cost 12 (the OneDocket security bar) — never
+// lower it there. Every bcrypt hash in this file must go through
+// bcryptRounds() — enrolMfa hashes 10 backup codes, which at cost 12
+// alone exceeds a test timeout.
+const TEST_BCRYPT_ROUNDS = 4;
+
+function bcryptRounds(): number {
+  return process.env.NODE_ENV === "test" ? TEST_BCRYPT_ROUNDS : BCRYPT_ROUNDS;
+}
 
 export function hashPassword(plain: string): string {
-  return bcrypt.hashSync(plain, BCRYPT_ROUNDS);
+  return bcrypt.hashSync(plain, bcryptRounds());
 }
 
 export function verifyPassword(plain: string, hash: string): boolean {
@@ -173,7 +186,7 @@ export async function enrolMfa(
     db.user.update({ where: { id: userId }, data: { mfaEnabled: true, mfaSecret: encryptSecret(secret) } }),
     db.mfaBackupCode.deleteMany({ where: { userId } }),
     ...backupCodes.map((code) =>
-      db.mfaBackupCode.create({ data: { userId, codeHash: bcrypt.hashSync(code, BCRYPT_ROUNDS) } }),
+      db.mfaBackupCode.create({ data: { userId, codeHash: bcrypt.hashSync(code, bcryptRounds()) } }),
     ),
   ]);
   return { ok: true, backupCodes };

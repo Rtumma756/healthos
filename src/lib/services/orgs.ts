@@ -17,12 +17,20 @@ function need(ctx: SessionContext, resource: string, action: string): void {
   }
 }
 
+// Defence-in-depth (QA D4): the UI already guards blank names, but the
+// service layer is the trust boundary — reject whitespace-only names
+// here too instead of storing name: "".
+function requireName(name: string, what = "facility"): void {
+  if (!name || !name.trim()) throw new Error(`Give the ${what} a name.`);
+}
+
 export async function createFacility(
   db: Db,
   ctx: SessionContext,
   input: { name: string; kind: string; address?: string; phone?: string },
 ): Promise<{ id: string }> {
   need(ctx, "facilities", "create");
+  requireName(input.name);
   const orgId = ctx.user.organizationId;
   const facility = await db.$transaction(async (tx) => {
     const created = await tx.facility.create({
@@ -59,6 +67,7 @@ export async function updateFacility(
   input: { name: string; kind: string; address?: string; phone?: string },
 ): Promise<void> {
   need(ctx, "facilities", "update");
+  requireName(input.name);
   const existing = await db.facility.findUnique({ where: { id: facilityId } });
   if (!existing) throw new Error("Facility not found.");
   requireOrgAccess(ctx, existing.organizationId);
@@ -111,6 +120,7 @@ export async function createLocation(
   input: { facilityId: string; name: string; kind: string; parentId?: string },
 ): Promise<{ id: string }> {
   need(ctx, "locations", "create");
+  requireName(input.name, "location");
   const facility = await db.facility.findUnique({ where: { id: input.facilityId } });
   if (!facility) throw new Error("Facility not found.");
   requireOrgAccess(ctx, facility.organizationId);
@@ -146,6 +156,7 @@ export async function createDepartment(
   input: { facilityId: string; name: string },
 ): Promise<{ id: string }> {
   need(ctx, "departments", "create");
+  requireName(input.name, "department");
   const facility = await db.facility.findUnique({ where: { id: input.facilityId } });
   if (!facility) throw new Error("Facility not found.");
   requireOrgAccess(ctx, facility.organizationId);

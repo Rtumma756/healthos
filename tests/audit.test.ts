@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testDb, makeOrg, makeUser, ctxFor, uniq } from "./helpers";
-import { writeAuditEvent, verifyAuditChain, computeAuditHash } from "../src/lib/audit";
+import { writeAuditEvent, verifyAuditChain, computeAuditHash, canonicalJson } from "../src/lib/audit";
+import { createFacility } from "../src/lib/services/orgs";
 import type { PrismaClient } from "@prisma/client";
 
 let db: PrismaClient;
@@ -30,6 +31,59 @@ describe("hash-chained audit log", () => {
     const check = await verifyAuditChain(db, orgId);
     expect(check.ok).toBe(true);
     expect(check.checked).toBe(rows.length);
+  });
+
+  it("canonicalJson is key-order-insensitive (JSONB round-trip safe)", () => {
+    // Postgres JSONB normalises object key order on read-back, so the
+    // hash must not depend on insertion order (QA D1).
+    expect(canonicalJson({ name: "Riverside", kind: "clinic" })).toBe(
+      canonicalJson({ kind: "clinic", name: "Riverside" }),
+    );
+    expect(canonicalJson({ b: { d: 4, c: 3 }, a: [2, 1] })).toBe(
+      canonicalJson({ a: [2, 1], b: { c: 3, d: 4 } }),
+    );
+    // Order-preserving payloads hash exactly as the old plain
+    // JSON.stringify function did, so pre-fix rows keep verifying.
+    expect(canonicalJson({ org: "Maple Grove Care Group", users: 6 })).toBe(
+      JSON.stringify({ org: "Maple Grove Care Group", users: 6 }),
+    );
+    expect(canonicalJson({ name: "Riverside", kind: "clinic" })).toBe(
+      JSON.stringify({ kind: "clinic", name: "Riverside" }),
+    );
+    const at = new Date("2026-12-06T12:00:00.000Z");
+    const base = { prevHash: "GENESIS", organizationId: "org", actorId: "actor", action: "x", entityType: "T", entityId: null, at, before: null };
+    expect(computeAuditHash({ ...base, after: { name: "Riverside", kind: "clinic" } })).toBe(
+      computeAuditHash({ ...base, after: { kind: "clinic", name: "Riverside" } }),
+    );
+  });
+
+  it("chain verifies after a facility create (multi-key after payload, JSONB-reordered)", async () => {
+    // QA D1 repro: createFacility writes after: { name, kind }; JSONB
+    // reads it back reordered ({ kind, name }) and the old plain
+    // JSON.stringify canonicalisation made verifyAuditChain() report
+    // BROKEN on an untampered row. Fresh org so the tamper test below
+    // (which deliberately breaks this file's shared org chain) cannot
+    // affect this test regardless of run order.
+    const org = await makeOrg(db);
+    const admin = await makeUser(db, org.id, { email: `${uniq("audit-admin")}@test.demo` });
+    const ctx = ctxFor(admin, ["Organization Admin"]);
+    const { id } = await createFacility(db, ctx, { name: "QA Regression Clinic", kind: "clinic" });
+    expect(id).toBeTruthy();
+    const row = await db.auditEvent.findFirst({ where: { organizationId: org.id, action: "facility.create" } });
+    expect(row).not.toBeNull();
+    // The stored hash must match a recompute over the READ-BACK payload
+    // (key order as JSONB returned it), not just the insertion order.
+    const check = await verifyAuditChain(db, org.id);
+    expect(check.ok).toBe(true);
+    expect(check.checked).toBeGreaterThanOrEqual(1);
+  });
+
+  it("service layer rejects a whitespace-only facility name (QA D4)", async () => {
+    const org = await makeOrg(db);
+    const admin = await makeUser(db, org.id, { email: `${uniq("audit-admin2")}@test.demo` });
+    const ctx = ctxFor(admin, ["Organization Admin"]);
+    await expect(createFacility(db, ctx, { name: "   ", kind: "clinic" })).rejects.toThrow(/name/);
+    expect(await db.facility.count({ where: { organizationId: org.id } })).toBe(0);
   });
 
   it("tampering with a row breaks the chain from that row on", async () => {

@@ -25,7 +25,7 @@ export function TaskForm({
     <ActionForm action={action} submitLabel="Add task">
       <div className="mb-3">
         <label htmlFor="task-title" className="mb-1 block text-sm font-semibold text-ink">Title</label>
-        <input id="task-title" name="title" value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} placeholder="Review morning observation notes" required />
+        <input id="task-title" name="title" value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} placeholder="e.g. Follow up on a referral" required />
       </div>
       <div className="mb-3">
         <label htmlFor="task-desc" className="mb-1 block text-sm font-semibold text-ink">Details (optional)</label>
