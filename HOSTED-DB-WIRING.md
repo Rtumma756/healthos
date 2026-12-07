@@ -55,8 +55,24 @@ live app at the database.
 
 ## 3. Set environment variables on the Vercel project (production)
 
-Vercel project: `healthos` (Git-linked to `Rtumma756/healthos` —
-project id to be recorded here once created). Set, production only:
+Vercel project: `healthos` (Git-linked to `Rtumma756/healthos`) —
+**NOT CREATED YET (Dec 6, 2026, ~7:10 p.m. EST):** `create_git_project`
+failed with `400 bad_request — "To link a GitHub repository, you need
+to install the GitHub integration first."` The Vercel team's GitHub
+integration is not installed (or is not scoped to the new `healthos`
+repo). This is a dashboard step: in GitHub, install/extend the Vercel
+app for `Rtumma756` to include the `healthos` repository (or, in
+Vercel: Settings → Git → install the GitHub integration), then re-run:
+
+```
+/opt/hatch/bin/vercel call-tool --name create_git_project \
+  --arguments-json '{"repo":"Rtumma756/healthos","teamId":"team_RioNrdga3Q1JDQxnbYBPW1HM","projectName":"healthos","provider":"github","deploy":false}'
+```
+
+`deploy:false` is deliberate — no production deploy until the hosted DB
+exists (step 1–2 above). Do NOT create a plain (non-git-linked)
+project named `healthos` as a workaround: it would occupy the name and
+block the git-linked creation. Once the project exists, set, production only:
 
 - `DATABASE_URL` — the **pooler** connection string (port 6543)
 - `MFA_ENCRYPTION_KEY` — a fresh random passphrase (encrypts TOTP secrets at rest)
