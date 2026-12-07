@@ -1,0 +1,90 @@
+// Settings — roles & permissions (read-only view of the capability
+// matrix), your session, and the PHIPA gates. Changing roles is a
+// Phase 2 administration surface; the matrix itself is seeded from
+// src/lib/permissions.ts and enforced on the server today.
+import { requireSession } from "@/lib/session";
+import { getDb } from "@/lib/db";
+import { ROLE_PERMISSION_MATRIX, ROLES, RESOURCES } from "@/lib/permissions";
+import { Card, PageHeader } from "@/components/ui";
+
+export const dynamic = "force-dynamic";
+
+export default async function SettingsPage() {
+  const ctx = await requireSession();
+  const db = getDb();
+  const org = await db.organization.findUnique({ where: { id: ctx.user.organizationId } });
+
+  return (
+    <div>
+      <PageHeader title="Settings" sub="Roles, your session, and the PHIPA gates that still need a human process." />
+      <div className="grid gap-4 min-[840px]:grid-cols-2">
+        <Card className="p-4">
+          <h2 className="text-h2">Your session</h2>
+          <dl className="mt-2 space-y-1 text-sm">
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Signed in as</dt><dd className="font-semibold">{ctx.user.name} ({ctx.user.email})</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Organisation</dt><dd>{org?.name ?? "—"}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Roles</dt><dd>{ctx.user.roles.join(", ") || "No role — sees nothing"}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">MFA</dt><dd>{ctx.user.mfaEnabled ? "On — two-factor sign-in" : "Not set up"}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Session length</dt><dd>12 hours, then sign in again</dd></div>
+          </dl>
+          <p className="mt-3 text-sm text-ink-2">
+            Sessions end after 12 hours. MFA is required for every organisation user — there is no way to turn it off for yourself.
+          </p>
+        </Card>
+
+        <Card className="p-4">
+          <h2 className="text-h2">PHIPA gates — process, not code</h2>
+          <p className="mt-2 text-sm text-ink-2">
+            Phase 1 builds the technical controls (Canadian encrypted storage, role-based access, audit logs,
+            session timeouts). Four gates still need a human process before any real patient or resident data
+            enters HealthOS — they are documented in the repo’s PHIPA-GATES.md and are NOT claimed done:
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+            <li>Privacy Impact Assessment (PIA)</li>
+            <li>Breach-response process</li>
+            <li>PHIPA agreement with the facility</li>
+            <li>Facility approval to pilot</li>
+          </ul>
+        </Card>
+      </div>
+
+      <Card className="mt-4 p-4">
+        <h2 className="text-h2">Roles &amp; what each one may do</h2>
+        <p className="mt-1 text-sm text-ink-2">
+          The capability matrix — the human-readable source of the server-enforced permissions. A role not listed
+          for something has NO access to it. Your roles: <strong>{ctx.user.roles.join(", ") || "none"}</strong>.
+        </p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-ink-3">
+                <th className="py-2 pr-2 font-semibold">Role</th>
+                {RESOURCES.map((r) => (
+                  <th key={r} className="py-2 pr-2 font-semibold">{r}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {ROLES.map((role) => {
+                const perms = ROLE_PERMISSION_MATRIX[role];
+                return (
+                  <tr key={role} className="border-b border-border last:border-0">
+                    <td className="py-2 pr-2 font-semibold">{role}</td>
+                    {RESOURCES.map((r) => {
+                      const actions = perms.filter((p) => p.resource === r).map((p) => p.action);
+                      return (
+                        <td key={r} className="py-2 pr-2 text-ink-2">
+                          {actions.length > 0 ? actions.join(", ") : "—"}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}

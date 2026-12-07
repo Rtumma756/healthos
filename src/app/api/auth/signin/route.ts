@@ -1,0 +1,46 @@
+// POST /api/auth/signin — email + password. Sets the session cookie.
+// Returns { needsMfa } so the client routes to /auth/mfa when MFA is
+// enrolled, or to /app (which forces enrolment) when it is not.
+import { NextRequest, NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { sessionCookie, signIn } from "@/lib/auth";
+import { writeAuditEvent } from "@/lib/audit";
+
+export async function POST(req: NextRequest) {
+  let body: { email?: string; password?: string };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
+  const email = (body.email ?? "").trim();
+  const password = body.password ?? "";
+  if (!email || !password) {
+    return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
+  }
+  let db;
+  try {
+    db = getDb();
+  } catch {
+    return NextResponse.json({ error: "No database is connected yet." }, { status: 503 });
+  }
+  const result = await signIn(db, email, password, {
+    userAgent: req.headers.get("user-agent") ?? undefined,
+    ipAddress: req.headers.get("x-forwarded-for") ?? undefined,
+  });
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 401 });
+  const user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
+  if (user) {
+    await writeAuditEvent(db, {
+      organizationId: user.organizationId,
+      actorId: user.id,
+      action: "auth.signin",
+      entityType: "User",
+      entityId: user.id,
+      after: { email: user.email, needsMfa: result.needsMfa },
+    }).catch(() => undefined);
+  }
+  const res = NextResponse.json({ ok: true, needsMfa: result.needsMfa });
+  res.headers.set("Set-Cookie", sessionCookie(result.token));
+  return res;
+}

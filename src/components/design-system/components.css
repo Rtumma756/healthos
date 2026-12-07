@@ -1,0 +1,118 @@
+/**
+ * Shared design system — generated plain-CSS build (components).
+ * Pairs with tokens.css. Plain CSS classes (ds-*) so Track B vanilla
+ * apps can use them too. No gradients, no glass, no neon, no
+ * decorative shadows. Animations are transform/opacity only (the
+ * ring fill uses stroke-dashoffset, a paint-only property, never
+ * layout). All animation is off under prefers-reduced-motion and
+ * under html[data-reduce-motion="true"] (manual setting / low-end
+ * detection) — values then render instantly and correctly.
+ */
+
+/* --- Base card / KPI / chart card (P3/W1) --- */
+.ds-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+.ds-kpi-label { font-size: 13px; line-height: 1.4; color: var(--text-secondary); }
+.ds-kpi-figure { font-size: 28px; line-height: 1.1; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.ds-kpi-delta { font-size: 13px; font-weight: 600; }
+.ds-kpi-delta.up { color: var(--success); }
+.ds-kpi-delta.down { color: var(--danger); }
+.ds-kpi-delta.flat { color: var(--text-secondary); }
+.ds-asof { font-size: 12px; line-height: 1.4; font-weight: 500; color: var(--text-muted); }
+.ds-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+.ds-card-title { font-size: 15px; line-height: 1.4; font-weight: 650; color: var(--text); margin: 0; }
+
+/* --- Status pill: text always, never colour alone --- */
+.ds-pill {
+  display: inline-block; font-size: 12px; line-height: 1.4; font-weight: 500;
+  padding: .15rem .5rem; border-radius: var(--radius-pill); border: 1px solid transparent;
+  white-space: nowrap;
+}
+.ds-pill-success { color: var(--success); background: var(--success-bg); border-color: currentColor; }
+.ds-pill-warning { color: var(--warning); background: var(--warning-bg); border-color: currentColor; }
+.ds-pill-danger { color: var(--danger); background: var(--danger-bg); border-color: currentColor; }
+.ds-pill-info { color: var(--info); background: var(--info-bg); border-color: currentColor; }
+.ds-pill-neutral { color: var(--text-secondary); background: var(--bg-muted); border-color: var(--border); }
+
+/* --- Skeleton: preserves layout, never looks like a control --- */
+.ds-skeleton {
+  display: block; border-radius: 6px; background: var(--bg-muted);
+  min-height: 1em; animation: ds-shimmer var(--motion-skeleton) ease-in-out infinite;
+}
+@keyframes ds-shimmer { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+/* --- Bar list / animated fill (Tremor BarList visual language) --- */
+.ds-bar-row { margin-bottom: .5rem; }
+.ds-bar-row:last-child { margin-bottom: 0; }
+.ds-bar-track { height: 8px; border-radius: var(--radius-pill); background: var(--bg-muted); overflow: hidden; }
+.ds-bar-fill {
+  display: block; height: 100%; border-radius: var(--radius-pill); background: var(--brand-accent);
+  transform-origin: left center; transform: scaleX(0);
+  transition: transform var(--motion-chart) ease-out;
+}
+.ds-bar-fill.is-in { transform: scaleX(1); }
+.ds-bar-label { font-size: 13px; color: var(--text); }
+.ds-bar-value { font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* --- Sparkline draw-in (500ms, mount only) --- */
+.ds-spark-path { stroke-dasharray: var(--ds-draw-len, 1000); stroke-dashoffset: var(--ds-draw-len, 1000); }
+.ds-spark-path.is-in { stroke-dashoffset: 0; transition: stroke-dashoffset var(--motion-chart) ease-out; }
+
+/* --- Health ring (Magic UI Animated Circular Progress Bar) --- */
+.ds-ring-track { stroke: var(--bg-muted); }
+.ds-ring-fill {
+  stroke: var(--brand-accent); stroke-linecap: round;
+  transition: stroke-dashoffset var(--motion-count) cubic-bezier(.2, 0, 0, 1);
+}
+.ds-ring-value { font-size: 28px; line-height: 1.1; font-weight: 700; fill: var(--text); }
+.ds-ring-caption { font-size: 12px; fill: var(--text-secondary); }
+
+/* --- QoQ bridge (BuildIndex Closewise pattern: visible calculation
+ * cascade between two amounts). Static labels; the connector draws
+ * in once on mount (500ms) and never replays. --- */
+.ds-bridge { display: flex; align-items: stretch; gap: 0; }
+.ds-bridge-node { flex: 1; min-width: 0; }
+.ds-bridge-node .ds-bridge-amount { font-size: 18px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ds-bridge-node .ds-bridge-label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.ds-bridge-link { flex: 0 0 72px; display: flex; align-items: center; justify-content: center; position: relative; }
+.ds-bridge-line { height: 2px; width: 100%; background: var(--brand-accent); transform-origin: left center; transform: scaleX(0); transition: transform var(--motion-chart) ease-out; }
+.ds-bridge-line.is-in { transform: scaleX(1); }
+.ds-bridge-delta { position: absolute; top: -2px; left: 50%; transform: translate(-50%, -100%); font-size: 12px; font-weight: 700; color: var(--success); white-space: nowrap; }
+.ds-bridge-delta.down { color: var(--danger); }
+
+/* --- Animated list stagger: 50ms/item, max 8 new items, mount only --- */
+.ds-anim-item { animation: ds-item-in var(--motion-base) var(--motion-ease) both; animation-delay: calc(var(--ds-i, 0) * var(--motion-stagger)); }
+@keyframes ds-item-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* --- Data table (W2/P5): count + as-of above; 390px rows become
+ * labelled cards (td::before reads data-label). Applied only to
+ * tables that opt in with .ds-table-stack. --- */
+.ds-table-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+@media (max-width: 575.98px) {
+  table.ds-table-stack thead { display: none; }
+  table.ds-table-stack, table.ds-table-stack tbody, table.ds-table-stack tr, table.ds-table-stack td { display: block; width: 100%; }
+  table.ds-table-stack tr { border: 1px solid var(--border); border-radius: var(--radius-card); margin-bottom: .5rem; padding: .25rem .5rem; }
+  table.ds-table-stack td { border: none !important; padding: .2rem 0 !important; text-align: left !important; }
+  table.ds-table-stack td::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+  table.ds-table-stack td[data-label=""]::before { content: none; }
+}
+
+/* --- Reduced motion: EVERY animation off, values instant --- */
+@media (prefers-reduced-motion: reduce) {
+  .ds-skeleton, .ds-anim-item, .ds-bar-fill, .ds-spark-path, .ds-ring-fill, .ds-bridge-line { animation: none !important; transition: none !important; }
+  .ds-bar-fill, .ds-spark-path { transform: none; stroke-dashoffset: 0; }
+  .ds-bridge-line { transform: scaleX(1); }
+}
+html[data-reduce-motion="true"] .ds-skeleton,
+html[data-reduce-motion="true"] .ds-anim-item,
+html[data-reduce-motion="true"] .ds-bar-fill,
+html[data-reduce-motion="true"] .ds-spark-path,
+html[data-reduce-motion="true"] .ds-ring-fill,
+html[data-reduce-motion="true"] .ds-bridge-line { animation: none !important; transition: none !important; }
+html[data-reduce-motion="true"] .ds-bar-fill { transform: scaleX(1); }
+html[data-reduce-motion="true"] .ds-spark-path { stroke-dashoffset: 0; }
+html[data-reduce-motion="true"] .ds-bridge-line { transform: scaleX(1); }

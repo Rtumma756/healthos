@@ -1,0 +1,70 @@
+/**
+ * HealthOS theme layer — extends the shared design system.
+ * Extends ~/workspace/design-system/tokens.css WITHOUT modifying it.
+ * Load order: tokens.css (base) then tokens-healthos.css (this file).
+ * Only the per-app accent token varies (proposal §2.1); everything
+ * else is inherited from the shared tokens.
+ *
+ * Brand accent: deep clinical teal #0e6b62.
+ * Why teal: healthcare reads calm, clinical and trustworthy without
+ * the alarm of red or the sterility of grey; it is distinct from
+ * OneDocket blue (#1d4ed8) and IndiaInvest green (#1a6b3c), so the
+ * two modules are never confused with the firm's other products.
+ * Contrast verified Dec 6, 2026: #0e6b62 on white 6.37:1, white text
+ * on #0e6b62 6.37:1, #0e6b62 on its tint #e6f4f1 5.63:1 — all above
+ * the 4.5:1 bar for text and for buttons.
+ * Licence: internal system for the user's own apps. No paid assets.
+ */
+:root {
+  --brand-accent: #0e6b62;
+  --accent-dark: #5cc9b8;
+  --brand-accent-hover: #0b564e;
+  --brand-accent-tint: #e6f4f1;
+  --brand-accent-tint-border: #bfe0d8;
+
+  /* HealthOS semantic statuses — clinical wording, never colour alone. */
+  --status-urgent: #b42318;
+  --status-urgent-bg: #fdecea;
+  --status-attention: #8a5a00;
+  --status-attention-bg: #fdf3d7;
+  --status-ok: #177245;
+  --status-ok-bg: #e6f4ec;
+  --status-info: #3d4b63;
+  --status-info-bg: #eef1f6;
+
+  /* Extracted vs verified (document review) — the distinction is
+     structural, not colour-only: extracted fields carry a dashed
+     border + "Extracted" tag; verified fields carry a solid border
+     + a check. Colour reinforces, never carries, the meaning. */
+  --extracted-border: #d9930d;
+  --extracted-bg: #fffaf0;
+  --verified-border: #177245;
+  --verified-bg: #f4faf6;
+
+  /* Care-specific accents (used sparingly, always with a text label). */
+  --care-shift-day: #0e6b62;
+  --care-shift-night: #3d4b63;
+}
+
+.dark,
+[data-bs-theme="dark"] {
+  --brand-accent: #5cc9b8;
+  --accent-dark: #5cc9b8;
+  --brand-accent-hover: #7fd1c3;
+  --brand-accent-tint: #0f2e2a;
+  --brand-accent-tint-border: #1e4a44;
+  --status-urgent: #f87171;
+  --status-urgent-bg: #450a0a;
+  --status-attention: #fbbf24;
+  --status-attention-bg: #451a03;
+  --status-ok: #4ade80;
+  --status-ok-bg: #14532d;
+  --status-info: #93c5fd;
+  --status-info-bg: #1e3a5f;
+  --extracted-border: #fbbf24;
+  --extracted-bg: #2b1f05;
+  --verified-border: #4ade80;
+  --verified-bg: #0d2818;
+  --care-shift-day: #5cc9b8;
+  --care-shift-night: #93c5fd;
+}

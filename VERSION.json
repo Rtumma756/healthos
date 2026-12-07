@@ -1,0 +1,15 @@
+{
+  "build": "phase1-initial",
+  "designSystem": {
+    "registryVersion": "synced-2026-12-06",
+    "source": "~/workspace/design-system",
+    "theme": "tokens-healthos.css"
+  },
+  "name": "healthos",
+  "phase": "1-shared-foundation",
+  "sharedPackages": {
+    "genie": "vendored-2026-12-06",
+    "voice": "vendored-2026-12-06"
+  },
+  "version": "0.1.0"
+}

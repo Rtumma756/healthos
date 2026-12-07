@@ -1,0 +1,7 @@
+{
+  "package": "@shared/genie",
+  "version": "0.1.0",
+  "source": "~/workspace/shared/packages/genie",
+  "syncedAt": "2026-12-06T23:37:28.414Z",
+  "note": "Vendored by scripts/sync-shared.mjs — do not edit in place."
+}

@@ -1,0 +1,168 @@
+// Task detail — P6: one screen, one decision. The task, its history
+// (append-only, newest last), and the next action for the person
+// looking at it. Transitions are server actions; completing someone
+// else's task without reassignment is refused on the server.
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireSession } from "@/lib/session";
+import { getDb } from "@/lib/db";
+import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "@/lib/access";
+import { hasPermission } from "@/lib/permissions";
+import { Card, EmptyState, PageHeader } from "@/components/ui";
+import { StatusPill } from "@/components/design-system";
+import { transitionTaskAction } from "@/lib/actions";
+import { ActionForm } from "@/components/action-form";
+import { taskPill } from "../page";
+
+export const dynamic = "force-dynamic";
+
+const EVENT_LABEL: Record<string, string> = {
+  created: "Created",
+  "carried-forward": "Carried forward",
+  accepted: "Accepted",
+  reassigned: "Reassigned",
+  completed: "Completed",
+  reopened: "Reopened",
+  escalated: "Escalated",
+  note: "Note",
+};
+
+export default async function TaskDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requireSession();
+  const db = getDb();
+  const { id } = await params;
+  const task = await db.task.findUnique({
+    where: { id },
+    include: { facility: true, assignee: true, createdBy: true },
+  });
+  if (!task) notFound();
+  try {
+    requireOrgAccess(ctx, task.organizationId);
+    const allowed = await facilityIdsFor(db, ctx);
+    requireFacilityAccess(ctx, allowed, task.facilityId);
+  } catch {
+    return <EmptyState title="You cannot view this task" body="This task belongs to another organisation or a facility you do not have access to." />;
+  }
+  const events = await db.taskEvent.findMany({
+    where: { taskId: task.id },
+    orderBy: { at: "asc" },
+    include: { actor: true },
+  });
+  const people = await db.user.findMany({ where: { organizationId: task.organizationId }, orderBy: { name: "asc" } });
+  const canUpdate = hasPermission(ctx.user.roles, "tasks", "update");
+  const isAssignee = task.assigneeId === ctx.user.id;
+  const isManager = ctx.user.roles.includes("Organization Admin") || ctx.user.roles.includes("Facility Manager");
+
+  return (
+    <div>
+      <PageHeader
+        title={task.title}
+        sub={`${task.facility?.name ?? "Organisation-wide"} · ${task.module === "ltc" ? "LTC Operations" : task.module === "clinic" ? "Clinic Operations" : "Shared"} · created by ${task.createdBy?.name ?? "unknown"}`}
+        action={<Link href="/app/tasks" className="text-sm font-semibold text-accent">← All tasks</Link>}
+      />
+
+      <div className="grid gap-4 min-[840px]:grid-cols-2">
+        <Card className="p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {taskPill(task.status, task.priority)}
+            {task.escalated && <StatusPill variant="danger">Escalated</StatusPill>}
+          </div>
+          {task.description ? <p className="mt-3 text-sm">{task.description}</p> : null}
+          <dl className="mt-3 space-y-1 text-sm">
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Assigned to</dt><dd className="font-semibold">{task.assignee?.name ?? "Needs an owner"}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Due</dt><dd>{task.dueAt ? new Date(task.dueAt).toLocaleDateString("en-CA") : "No due date"}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Shift of origin</dt><dd>{task.originShift ?? "—"}</dd></div>
+            {task.completedAt ? (
+              <div className="flex justify-between gap-4"><dt className="text-ink-2">Completed</dt><dd>{new Date(task.completedAt).toLocaleString("en-CA")}</dd></div>
+            ) : null}
+            {task.completedNote ? (
+              <div className="flex justify-between gap-4"><dt className="text-ink-2">Completion note</dt><dd>{task.completedNote}</dd></div>
+            ) : null}
+          </dl>
+
+          {canUpdate && task.status !== "done" && (
+            <div className="mt-4 border-t border-border pt-4">
+              <h3 className="text-h3">Next step</h3>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {task.status === "open" && (
+                  <ActionForm action={transitionTaskAction} submitLabel="Start work" pendingLabel="Starting…">
+                    <input type="hidden" name="id" value={task.id} />
+                    <input type="hidden" name="transition" value="start" />
+                  </ActionForm>
+                )}
+                {(isAssignee || isManager) && (
+                  <ActionForm action={transitionTaskAction} submitLabel="Complete" pendingLabel="Completing…">
+                    <input type="hidden" name="id" value={task.id} />
+                    <input type="hidden" name="transition" value="complete" />
+                    <input type="hidden" name="note" value="Completed." />
+                  </ActionForm>
+                )}
+                <ActionForm action={transitionTaskAction} submitLabel="Escalate" pendingLabel="Escalating…">
+                  <input type="hidden" name="id" value={task.id} />
+                  <input type="hidden" name="transition" value="escalate" />
+                </ActionForm>
+              </div>
+              {!isAssignee && !isManager && (
+                <p className="mt-2 text-sm text-ink-2">
+                  Only {task.assignee?.name ?? "the assigned person"} (or a manager) can complete this task. Ask for a reassignment first.
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <ActionForm action={transitionTaskAction} submitLabel="Carry to next shift" pendingLabel="Carrying…">
+                  <input type="hidden" name="id" value={task.id} />
+                  <input type="hidden" name="transition" value="carry-forward" />
+                  <input type="hidden" name="originShift" value="Next shift" />
+                </ActionForm>
+              </div>
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm font-semibold text-accent">Reassign to someone else</summary>
+                <div className="mt-2">
+                  <ActionForm action={transitionTaskAction} submitLabel="Reassign" pendingLabel="Reassigning…">
+                    <input type="hidden" name="id" value={task.id} />
+                    <input type="hidden" name="transition" value="reassign" />
+                    <select name="assigneeId" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" defaultValue="">
+                      <option value="" disabled>Choose a person…</option>
+                      {people.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                  </ActionForm>
+                </div>
+              </details>
+            </div>
+          )}
+          {canUpdate && task.status === "done" && (
+            <div className="mt-4 border-t border-border pt-4">
+              <ActionForm action={transitionTaskAction} submitLabel="Reopen task" pendingLabel="Reopening…">
+                <input type="hidden" name="id" value={task.id} />
+                <input type="hidden" name="transition" value="reopen" />
+              </ActionForm>
+            </div>
+          )}
+        </Card>
+
+        <Card className="p-4">
+          <h2 className="text-h2">History — what happened, and who did it</h2>
+          {events.length === 0 ? (
+            <p className="mt-2 text-sm text-ink-2">No history yet.</p>
+          ) : (
+            <ol className="mt-2 space-y-3">
+              {events.map((e) => (
+                <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
+                  <p className="font-semibold">{EVENT_LABEL[e.type] ?? e.type}</p>
+                  <p className="text-ink-2">
+                    {e.actor?.name ?? "System"} · {new Date(e.at).toLocaleString("en-CA")}
+                  </p>
+                  {e.detail ? <p className="mt-0.5">{e.detail}</p> : null}
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className="mt-3 text-sm text-ink-2">
+            History is append-only: entries can never be edited or deleted, so this record is the supervisor’s source of truth.
+          </p>
+        </Card>
+      </div>
+    </div>
+  );
+}
