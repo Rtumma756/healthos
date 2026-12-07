@@ -296,6 +296,19 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
                 </p>
               )}
             </Card>
+          ) : doc.status === "verified" || doc.status === "filed" ? (
+            // D2 (Phase 3 QA): a verified/filed document with no referral
+            // classification (e.g. a human-confirmed thin letter) can
+            // never become a referral record — say so plainly instead of
+            // going silent. No re-classify step exists yet (follow-up).
+            <Card className="p-4">
+              <h2 className="text-h2">Referral record</h2>
+              <p className="mt-2 text-sm text-ink-2">
+                {doc.classification
+                  ? `This document was classified as ${doc.classification}, not as a referral, so no referral record can be created from it.`
+                  : "This document was verified without a referral classification, so no referral record can be created from it."}
+              </p>
+            </Card>
           ) : null}
 
           {canCreateTasks ? (
