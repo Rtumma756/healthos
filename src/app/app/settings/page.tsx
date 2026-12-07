@@ -6,6 +6,7 @@ import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { ROLE_PERMISSION_MATRIX, ROLES, RESOURCES } from "@/lib/permissions";
 import { Card, PageHeader } from "@/components/ui";
+import { PersonCell } from "@/components/avatar";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export default async function SettingsPage() {
         <Card className="p-4">
           <h2 className="text-h2">Your session</h2>
           <dl className="mt-2 space-y-1 text-sm">
-            <div className="flex justify-between gap-4"><dt className="text-ink-2">Signed in as</dt><dd className="font-semibold">{ctx.user.name} ({ctx.user.email})</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Signed in as</dt><dd className="font-semibold"><PersonCell name={ctx.user.name} size={28} /> <span className="text-ink-2">({ctx.user.email})</span></dd></div>
             <div className="flex justify-between gap-4"><dt className="text-ink-2">Organisation</dt><dd>{org?.name ?? "—"}</dd></div>
             <div className="flex justify-between gap-4"><dt className="text-ink-2">Roles</dt><dd>{ctx.user.roles.join(", ") || "No role — sees nothing"}</dd></div>
             <div className="flex justify-between gap-4"><dt className="text-ink-2">MFA</dt><dd>{ctx.user.mfaEnabled ? "On — two-factor sign-in" : "Not set up"}</dd></div>

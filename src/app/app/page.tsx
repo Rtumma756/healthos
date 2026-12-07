@@ -9,6 +9,7 @@ import { facilityIdsFor } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { Card, PageHeader } from "@/components/ui";
 import { KpiCard, StatusPill } from "@/components/design-system";
+import { PersonCell } from "@/components/avatar";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +94,7 @@ export default async function DashboardPage() {
                 <tr className="border-b border-border text-left text-ink-3">
                   <th className="py-2 pr-2 font-semibold">Task</th>
                   <th className="py-2 pr-2 font-semibold">Where</th>
+                  <th className="py-2 pr-2 font-semibold">Assigned to</th>
                   <th className="py-2 font-semibold">Status</th>
                 </tr>
               </thead>
@@ -105,6 +107,9 @@ export default async function DashboardPage() {
                       </Link>
                     </td>
                     <td data-label="Where" className="py-2 pr-2 text-ink-2">{t.facility?.name ?? "Organisation"}</td>
+                    <td data-label="Assigned to" className="py-2 pr-2">
+                      {t.assignee ? <PersonCell name={t.assignee.name} /> : <span className="text-ink-2">Needs an owner</span>}
+                    </td>
                     <td data-label="Status" className="py-2">{taskPill(t.status, t.priority)}</td>
                   </tr>
                 ))}

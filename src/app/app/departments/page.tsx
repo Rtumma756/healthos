@@ -1,34 +1,73 @@
 // Departments — list + create. A department belongs to one facility
 // (Nursing, Front Desk, Physiotherapy…).
+// Single toolbar row (ADO pattern): search + facility dropdown, count inline.
 import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { facilityIdsFor } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
+import { ListToolbar } from "@/components/list-toolbar";
 import { createDepartmentAction } from "@/lib/actions";
 import { DepartmentForm } from "./department-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function DepartmentsPage() {
+export default async function DepartmentsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ q?: string; facility?: string }>;
+}) {
   const ctx = await requireSession();
   const db = getDb();
   const allowed = await facilityIdsFor(db, ctx);
+  const params = (await searchParams) ?? {};
+  const q = (params.q ?? "").trim();
+  const facilityFilter = params.facility && allowed.includes(params.facility) ? params.facility : "";
   const [facilities, departments] = await Promise.all([
     db.facility.findMany({ where: { organizationId: ctx.user.organizationId, id: { in: allowed } }, orderBy: { name: "asc" } }),
     db.department.findMany({
-      where: { organizationId: ctx.user.organizationId, facilityId: { in: allowed } },
+      where: {
+        organizationId: ctx.user.organizationId,
+        facilityId: { in: allowed },
+        ...(facilityFilter ? { facilityId: facilityFilter } : {}),
+        ...(q ? { name: { contains: q, mode: "insensitive" } } : {}),
+      },
       orderBy: [{ facilityId: "asc" }, { name: "asc" }],
       include: { facility: true },
     }),
   ]);
   const canCreate = hasPermission(ctx.user.roles, "departments", "create");
+  const filtered = q || facilityFilter;
 
   return (
     <div>
       <PageHeader title="Departments" sub="Teams inside each facility — Nursing, Front Desk, Personal Support, and the rest." />
+      <ListToolbar
+        searchPlaceholder="Search departments by name…"
+        searchValue={q}
+        filters={[
+          {
+            name: "facility",
+            label: "Facility",
+            value: facilityFilter,
+            options: [
+              { value: "", label: "All facilities" },
+              ...facilities.map((f) => ({ value: f.id, label: f.name })),
+            ],
+          },
+        ]}
+        count={`${departments.length} ${departments.length === 1 ? "department" : "departments"}`}
+        clearHref={filtered ? "/app/departments" : undefined}
+      />
       {departments.length === 0 ? (
-        <EmptyState title="No departments yet" body="Add a department to a facility so work can be grouped by team." />
+        <EmptyState
+          title="No departments yet"
+          body={
+            filtered
+              ? "Nothing matches this search or filter. Clear it to see them all."
+              : "Add a department to a facility so work can be grouped by team."
+          }
+        />
       ) : (
         <Card className="p-4">
           <table className="hos-responsive w-full text-sm">

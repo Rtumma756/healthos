@@ -19,8 +19,8 @@ export function Callout({ tone, children }: { tone: "info" | "warn" | "bad" | "g
   );
 }
 
-export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-lg border border-border bg-white shadow-card ${className}`}>{children}</div>;
+export function Card({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
+  return <div id={id} className={`rounded-lg border border-border bg-white shadow-card ${className}`}>{children}</div>;
 }
 
 export function PageHeader({ title, sub, action }: { title: string; sub?: string; action?: ReactNode }) {
