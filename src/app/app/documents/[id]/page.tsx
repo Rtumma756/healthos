@@ -237,7 +237,7 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
             <Card className="p-4">
               <h2 className="text-h2">Create follow-up task</h2>
               <p className="mt-1 text-sm text-ink-2">
-                A task linked to this document — it shows under Linked work above, and creating it moves the referral workflow on.
+                A task linked to this document — it shows under Linked work above, and only after the referral workflow is manually advanced to <code>reviewed</code> does creating it move the workflow on (auto-advancing <code>task-assigned</code>).
               </p>
               <div className="mt-3">
                 <ActionForm action={createTaskAction} submitLabel="Create follow-up task" pendingLabel="Creating…">

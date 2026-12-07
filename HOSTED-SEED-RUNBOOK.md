@@ -76,8 +76,9 @@ cd ~/workspace/healthos-app
 # Connection string → URI (port 6543) and replace ONLY the host with
 # 127.0.0.1:5433, keeping user, password, database and options:
 #   postgresql://postgres.nprxyqkndjjfpjcthbed:<password>@127.0.0.1:5433/postgres?pgbouncer=true&sslmode=require
-PGPASSWORD='<password>' psql 'postgresql://postgres.nprxyqkndjjfpjcthbed@127.0.0.1:5433/postgres?sslmode=require' \
-  -v ON_ERROR_STOP=1 -f scripts/hosted-check.sql > /tmp/healthos-hosted-before.txt 2>&1
+# Single line, run exactly as written: PGPASSWORD prefixes the psql
+# invocation, so the password reaches psql and nothing else.
+PGPASSWORD='<password>' psql 'postgresql://postgres.nprxyqkndjjfpjcthbed@127.0.0.1:5433/postgres?sslmode=require' -v ON_ERROR_STOP=1 -f scripts/hosted-check.sql > /tmp/healthos-hosted-before.txt 2>&1
 ```
 
 Check `/tmp/healthos-hosted-before.txt` shows:
@@ -97,12 +98,22 @@ still run the seed (documents/workflows are still missing).
 
 ```sh
 cd ~/workspace/healthos-app
-DATABASE_URL='postgresql://postgres.nprxyqkndjjfpjcthbed:<password>@127.0.0.1:5433/postgres?pgbouncer=true&sslmode=require' \
-  npm run db:seed
+# EXPORT the URL — a bare `DATABASE_URL='...'` line on its own does
+# NOT reach the seed (a non-exported assignment is invisible to child
+# processes, and the seed then silently falls back to the local .env
+# database instead of hosted). `export` makes it visible to
+# `npm run db:seed` below. Run the export line, then the seed, in the
+# same shell. Never run the assignment without `export`, and never
+# print the URL.
+export DATABASE_URL='postgresql://postgres.nprxyqkndjjfpjcthbed:<password>@127.0.0.1:5433/postgres?pgbouncer=true&sslmode=require'
+npm run db:seed
 ```
 
 Expected output (the reconcile line — counts must match exactly, except
-tasks/history, which are higher on hosted because the UAT task survives):
+tasks/history, workflow instances, documents, AI jobs and templates,
+which may read higher because the UAT task survives and because a
+manager-started instance or a user-uploaded document is tolerated by
+the seed self-check):
 
 ```
 Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 7 users · 6 roles (115 permissions) · 6 tasks (11 history events) · 4 notifications · 2 workflow templates · 4 communication events · 3 documents (6 AI jobs) · 1 workflow instance · audit chain OK.
@@ -125,8 +136,8 @@ fails, report the exact error — do not hand-edit rows to compensate.
 ## 4. Post-seed verification (same queries, after-state)
 
 ```sh
-PGPASSWORD='<password>' psql 'postgresql://postgres.nprxyqkndjjfpjcthbed@127.0.0.1:5433/postgres?sslmode=require' \
-  -v ON_ERROR_STOP=1 -f scripts/hosted-check.sql > /tmp/healthos-hosted-after.txt 2>&1
+# Single line, run exactly as written (same shape as step 2).
+PGPASSWORD='<password>' psql 'postgresql://postgres.nprxyqkndjjfpjcthbed@127.0.0.1:5433/postgres?sslmode=require' -v ON_ERROR_STOP=1 -f scripts/hosted-check.sql > /tmp/healthos-hosted-after.txt 2>&1
 ```
 
 Check `/tmp/healthos-hosted-after.txt` shows:

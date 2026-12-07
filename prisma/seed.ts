@@ -357,7 +357,14 @@ async function main(): Promise<void> {
   // Tasks / task events are ">=" not "===": the seed never deletes
   // tasks, so a user-created task (e.g. the live-UAT "UAT check Phase
   // 2" task on hosted) survives the re-seed and adds its own rows.
-  // Everything else must match exactly — the seed owns that surface.
+  // The same holds for workflow instances, documents, AI jobs and
+  // templates (D-NEW1, Dec 7 fix round): the seed never deletes an
+  // instance or a document — a manager starting a second instance or
+  // a user uploading a document is routine, intended use — and a
+  // user-uploaded document brings its own AI jobs, while a template
+  // can be added through the app. Those counts are therefore ">="
+  // too. Everything else must match exactly — the seed owns that
+  // surface.
   const ok =
     counts.orgs === expected.orgs &&
     counts.facilities === expected.facilities &&
@@ -368,11 +375,11 @@ async function main(): Promise<void> {
     counts.tasks >= expected.tasks &&
     counts.taskEvents >= expected.taskEvents &&
     counts.notifications === expected.notifications &&
-    counts.templates === expected.templates &&
+    counts.templates >= expected.templates &&
     counts.communications === expected.communications &&
-    counts.documents === expected.documents &&
-    counts.aiJobs === expected.aiJobs &&
-    counts.workflowInstances === expected.workflowInstances &&
+    counts.documents >= expected.documents &&
+    counts.aiJobs >= expected.aiJobs &&
+    counts.workflowInstances >= expected.workflowInstances &&
     chain.ok;
   const line = `Seed reconciles: ${counts.orgs} org · ${counts.facilities} facilities · ${counts.locations} locations · ${counts.departments} departments · ${counts.users} users · ${counts.roles} roles (${counts.permissions} permissions) · ${counts.tasks} tasks (${counts.taskEvents} history events) · ${counts.notifications} notifications · ${counts.templates} workflow templates · ${counts.communications} communication events · ${counts.documents} documents (${counts.aiJobs} AI jobs) · ${counts.workflowInstances} workflow ${counts.workflowInstances === 1 ? "instance" : "instances"} · audit chain ${chain.ok ? `OK (${chain.checked} events)` : "BROKEN"}.`;
   console.log(line);

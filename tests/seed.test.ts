@@ -93,4 +93,51 @@ describe("demo tenant seeder", () => {
       await db.$disconnect();
     }
   });
+  // D-NEW1 (Dec 7 fix round): a re-seed must succeed on a DB that
+  // already holds user-created rows the seed never deletes — a second
+  // manager-started workflow instance and one user-uploaded document.
+  // Before this fix the self-check used exact `==` for both and the
+  // re-seed printed the reconcile line then "Seed self-check FAILED",
+  // exit 1.
+  it("re-seed succeeds with an extra workflow instance and document", { timeout: 120000 }, async () => {
+    runSeed();
+    const db = new PrismaClient({ datasources: { db: { url: process.env.TEST_DATABASE_URL } } });
+    let extraInstanceId: string | undefined;
+    let extraDocId: string | undefined;
+    try {
+      const org = await db.organization.findFirst({ where: { name: "Maple Grove Care Group" }, select: { id: true } });
+      const facility = await db.facility.findFirst({ where: { organizationId: org!.id, name: "Riverside Clinic" }, select: { id: true } });
+      const template = await db.workflowTemplate.findFirst({ where: { organizationId: org!.id, name: "Referral intake" }, select: { id: true } });
+      const manager = await db.user.findUnique({ where: { email: "manager@maple-grove.demo" }, select: { id: true } });
+      const admin = await db.user.findUnique({ where: { email: "admin@maple-grove.demo" }, select: { id: true } });
+      const baselineInstances = await db.workflowInstance.count({ where: { organizationId: org!.id } });
+      const baselineDocs = await db.document.count({ where: { organizationId: org!.id } });
+      const extraInstance = await db.workflowInstance.create({
+        data: { organizationId: org!.id, facilityId: facility!.id, templateId: template!.id, status: "running", currentStep: "classified", startedById: manager!.id },
+      });
+      extraInstanceId = extraInstance.id;
+      const extraDoc = await db.document.create({
+        data: { organizationId: org!.id, facilityId: facility!.id, title: "User-uploaded note", status: "received", source: "upload", createdById: admin!.id },
+      });
+      extraDocId = extraDoc.id;
+      expect(await db.workflowInstance.count({ where: { organizationId: org!.id } })).toBe(baselineInstances + 1);
+      expect(await db.document.count({ where: { organizationId: org!.id } })).toBe(baselineDocs + 1);
+      const reseeded = runSeed();
+      expect(reseeded).toMatch(/Seed reconciles:/);
+      expect(reseeded).toMatch(new RegExp(`${baselineInstances + 1} workflow instances`));
+      expect(reseeded).toMatch(new RegExp(`${baselineDocs + 1} documents`));
+      expect(reseeded).toMatch(/audit chain OK/);
+      expect(reseeded).not.toMatch(/FAILED/);
+      // The user-created rows survive the re-seed (the seed never
+      // deletes instances or documents).
+      expect(await db.workflowInstance.count({ where: { organizationId: org!.id } })).toBe(baselineInstances + 1);
+      expect(await db.document.count({ where: { organizationId: org!.id } })).toBe(baselineDocs + 1);
+    } finally {
+      // Clean up so the shared test DB returns to the seeded state —
+      // the exact-count "reconciles" test runs against this same DB.
+      if (extraInstanceId) await db.workflowInstance.deleteMany({ where: { id: extraInstanceId } });
+      if (extraDocId) await db.document.deleteMany({ where: { id: extraDocId } });
+      await db.$disconnect();
+    }
+  });
 });
