@@ -17,6 +17,8 @@ import { PrismaClient } from "@prisma/client";
 import { hashPassword } from "../src/lib/auth";
 import { writeAuditEvent, verifyAuditChain } from "../src/lib/audit";
 import { ROLE_PERMISSION_MATRIX, type RoleName } from "../src/lib/permissions";
+import { processDocument, sha256Hex } from "../src/lib/services/documents";
+import type { SessionContext } from "../src/lib/auth";
 
 const DEMO_PASSWORD = "healthos-demo-2026";
 const DEMO_ORG = "Maple Grove Care Group";
@@ -56,6 +58,7 @@ async function main(): Promise<void> {
   // never tasks/users — see the header note).
   await db.$transaction(async (tx) => {
     await tx.notification.deleteMany({ where: { organizationId: org.id } });
+    await tx.communicationEvent.deleteMany({ where: { organizationId: org.id } });
     await tx.facility.deleteMany({ where: { organizationId: org.id } }); // cascades locations, departments, facility access
     await tx.role.deleteMany({ where: { organizationId: org.id } }); // cascades user_roles + permissions
     await tx.membership.deleteMany({ where: { organizationId: org.id } });
@@ -184,7 +187,99 @@ async function main(): Promise<void> {
     }
   }
 
+  // ---- Phase 2 seed: communication events (inbox), documents +
+  // local AI processing, and the running referral workflow instance.
+  // Synthetic text only; file bytes are NOT stored (storage is not
+  // wired in the seed — see HOSTED-DB-WIRING.md), so storagePath stays
+  // null and the detail page says so honestly.
+  const DOC_SEEDS: { id: string; title: string; facility: string; text: string }[] = [
+    {
+      id: "20000000-0000-0000-0000-000000000001",
+      title: "Referral letter — cardiology",
+      facility: "Riverside Clinic",
+      text: "Referral letter — Cardiology\nPatient: Margaret Ellis\nReferred to: Dr. R. Patel — Cardiology\nReason: chest pain on exertion, please see within 2 weeks. ECG attached.\nReferring physician: Dr. A. Chen\nDate: Dec 5, 2026\nReference: REF-1042",
+    },
+    {
+      id: "20000000-0000-0000-0000-000000000002",
+      title: "Lab summary — CBC",
+      facility: "Riverside Clinic",
+      text: "Maple Grove Laboratory — Results\nPatient: Harold Bennett\nTest: Complete blood count (CBC)\nHemoglobin 118 g/L. Fasting sample. No critical values.\nDate collected: Dec 5, 2026\nOrdering physician: Dr. S. Wong",
+    },
+    {
+      id: "20000000-0000-0000-0000-000000000003",
+      title: "Note — follow-up call",
+      facility: "Maple Grove LTC",
+      text: "Note — someone called about a resident. Follow up sometime. No details were written down.",
+    },
+  ];
+  const adminUser = users["admin@maple-grove.demo"];
+  const adminCtx: SessionContext = {
+    user: { id: adminUser.id, organizationId: org.id, email: "admin@maple-grove.demo", name: "Amara Osei", passwordHash, status: "active", mfaSecret: null, mfaEnabled: false, createdAt: new Date(), updatedAt: new Date(), roles: ["Organization Admin"] },
+    mfaPending: false,
+  };
+  for (const d of DOC_SEEDS) {
+    const bytes = Buffer.from(d.text, "utf8");
+    // Re-run safe: drop this document's old versions + AI jobs, then
+    // recreate them and re-process (the referral workflow instance is
+    // kept — auto-start is idempotent per document).
+    await db.aiProcessingJob.deleteMany({ where: { organizationId: org.id, documentId: d.id } });
+    await db.documentVersion.deleteMany({ where: { documentId: d.id } });
+    await db.document.upsert({
+      where: { id: d.id },
+      update: {
+        organizationId: org.id,
+        facilityId: facilityByName[d.facility].id,
+        title: d.title,
+        status: "received",
+        classification: null,
+        source: "upload",
+        retentionUntil: new Date(Date.now() + 2555 * 24 * 60 * 60 * 1000),
+        createdById: adminUser.id,
+        provenance: { fileName: `${d.title}.txt`, uploadedAt: new Date().toISOString() },
+      },
+      create: {
+        id: d.id,
+        organizationId: org.id,
+        facilityId: facilityByName[d.facility].id,
+        title: d.title,
+        status: "received",
+        source: "upload",
+        retentionUntil: new Date(Date.now() + 2555 * 24 * 60 * 60 * 1000),
+        createdById: adminUser.id,
+        provenance: { fileName: `${d.title}.txt`, uploadedAt: new Date().toISOString() },
+      },
+    });
+    await db.documentVersion.create({
+      data: {
+        documentId: d.id,
+        versionNo: 1,
+        sha256: sha256Hex(bytes),
+        byteSize: bytes.length,
+        mimeType: "text/plain",
+        storagePath: null,
+        createdById: adminUser.id,
+      },
+    });
+    // Local processing (classification + extraction). The referral
+    // letter auto-starts a "Referral intake" instance and advances it
+    // to "classified"; the vague note lands in needs-review.
+    await db.$transaction(async (tx) => {
+      await processDocument(tx, adminCtx, d.id, d.text, null);
+    });
+  }
+
+  await db.communicationEvent.createMany({
+    data: [
+      { id: "30000000-0000-0000-0000-000000000001", organizationId: org.id, facilityId: facilityByName["Riverside Clinic"].id, kind: "call", direction: "inbound", subject: "Family called about a referral", summary: "A family member called to ask about a referral letter.", recordedById: users["reception@maple-grove.demo"].id, at: new Date("2026-12-06T09:41:00-05:00") },
+      { id: "30000000-0000-0000-0000-000000000002", organizationId: org.id, facilityId: facilityByName["Riverside Clinic"].id, kind: "email", direction: "inbound", subject: "Lab results arrived by email", summary: "Lab results arrived from Maple Grove Laboratory.", recordedById: users["reception@maple-grove.demo"].id, at: new Date("2026-12-06T09:12:00-05:00") },
+      { id: "30000000-0000-0000-0000-000000000003", organizationId: org.id, facilityId: facilityByName["Riverside Clinic"].id, kind: "message", direction: "outbound", subject: "Called the pharmacy about a renewal", summary: "Called Riverside Pharmacy about a prescription renewal.", recordedById: users["clinician@maple-grove.demo"].id, at: new Date("2026-12-05T16:02:00-05:00") },
+      { id: "30000000-0000-0000-0000-000000000004", organizationId: org.id, facilityId: facilityByName["Maple Grove LTC"].id, kind: "voice-note", direction: "inbound", subject: "Voice note from night shift about Unit 2B", summary: "Night shift left a voice note about Unit 2B.", recordedById: users["carestaff@maple-grove.demo"].id, at: new Date("2026-12-05T23:47:00-05:00") },
+    ],
+  });
+
   // Notifications (pointers only — never health details in the body).
+  // Note: processing the vague LTC note above already notified the
+  // facility manager (1 notification), so the reconcile total is 4.
   await db.notification.createMany({
     data: [
       { organizationId: org.id, userId: users["carestaff@maple-grove.demo"].id, kind: "action", text: "1 task needs attention in Unit 2B.", targetScreen: "/app/tasks" },
@@ -216,9 +311,13 @@ async function main(): Promise<void> {
     taskEvents: await db.taskEvent.count({ where: { organizationId: org.id } }),
     notifications: await db.notification.count({ where: { organizationId: org.id } }),
     templates: await db.workflowTemplate.count({ where: { organizationId: org.id } }),
+    communications: await db.communicationEvent.count({ where: { organizationId: org.id } }),
+    documents: await db.document.count({ where: { organizationId: org.id } }),
+    aiJobs: await db.aiProcessingJob.count({ where: { organizationId: org.id } }),
+    workflowInstances: await db.workflowInstance.count({ where: { organizationId: org.id } }),
   };
   const chain = await verifyAuditChain(db, org.id);
-  const expected = { orgs: 1, facilities: 2, locations: 4, departments: 4, users: 6, roles: 6, tasks: 5, taskEvents: 10, notifications: 3, templates: 2 };
+  const expected = { orgs: 1, facilities: 2, locations: 4, departments: 4, users: 6, roles: 6, tasks: 5, taskEvents: 10, notifications: 4, templates: 2, communications: 4, documents: 3, aiJobs: 6, workflowInstances: 1 };
   const ok =
     counts.orgs === expected.orgs &&
     counts.facilities === expected.facilities &&
@@ -230,8 +329,12 @@ async function main(): Promise<void> {
     counts.taskEvents === expected.taskEvents &&
     counts.notifications === expected.notifications &&
     counts.templates === expected.templates &&
+    counts.communications === expected.communications &&
+    counts.documents === expected.documents &&
+    counts.aiJobs === expected.aiJobs &&
+    counts.workflowInstances === expected.workflowInstances &&
     chain.ok;
-  const line = `Seed reconciles: ${counts.orgs} org · ${counts.facilities} facilities · ${counts.locations} locations · ${counts.departments} departments · ${counts.users} users · ${counts.roles} roles (${counts.permissions} permissions) · ${counts.tasks} tasks (${counts.taskEvents} history events) · ${counts.notifications} notifications · ${counts.templates} workflow templates · audit chain ${chain.ok ? `OK (${chain.checked} events)` : "BROKEN"}.`;
+  const line = `Seed reconciles: ${counts.orgs} org · ${counts.facilities} facilities · ${counts.locations} locations · ${counts.departments} departments · ${counts.users} users · ${counts.roles} roles (${counts.permissions} permissions) · ${counts.tasks} tasks (${counts.taskEvents} history events) · ${counts.notifications} notifications · ${counts.templates} workflow templates · ${counts.communications} communication events · ${counts.documents} documents (${counts.aiJobs} AI jobs) · ${counts.workflowInstances} workflow instances · audit chain ${chain.ok ? `OK (${chain.checked} events)` : "BROKEN"}.`;
   console.log(line);
   if (!ok) {
     console.error("Seed self-check FAILED — counts do not match the expected demo tenant.");

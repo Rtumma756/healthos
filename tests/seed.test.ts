@@ -12,7 +12,7 @@ function runSeed(): string {
 describe("demo tenant seeder", () => {
   it("reconciles on consecutive runs", { timeout: 120000 }, () => {
     const first = runSeed();
-    expect(first).toMatch(/Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 6 users · 6 roles \(115 permissions\) · 5 tasks \(10 history events\) · 3 notifications · 2 workflow templates · audit chain OK/);
+    expect(first).toMatch(/Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 6 users · 6 roles \(115 permissions\) · 5 tasks \(10 history events\) · 4 notifications · 2 workflow templates · 4 communication events · 3 documents \(6 AI jobs\) · 1 workflow instances · audit chain OK/);
     const second = runSeed();
     expect(second).toMatch(/Seed reconciles:/);
     expect(second).toMatch(/audit chain OK/);

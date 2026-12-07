@@ -1,4 +1,4 @@
-# HealthOS — QUALITY BAR (Phase 1)
+# HealthOS — QUALITY BAR (Phase 2)
 
 Standing rules, the proven-good list, and the regression gate for the
 HealthOS app. Nothing ships unless the gate is green. A regression
@@ -17,11 +17,54 @@ suite runs after each fix or update.
 - **PHIPA gates are process gates** (PIA, breach-response process, PHIPA agreement, facility approval) — documented in PHIPA-GATES.md, never claimed done.
 - **No browser-localStorage persistence for any health data** — fail closed.
 
+## Phase 2 scope (what is built — and what is NOT)
+
+Built (Dec 7, 2026): **Unified inbox** (`/app/inbox` — aggregation over communication events, open tasks, documents awaiting review, AI jobs needing review, unread notifications; clinic first; module filter; facility-scoped; create-follow-up-task from any item); **Documents** (`/app/documents`, `/new`, `/[id]` — private Supabase Storage bucket `documents`, 10 MB limit, sha256 + retention from `Organization.dataRetentionDays`, past-retention flag, never auto-delete; .txt/.md read fully, readable PDFs via pdf-parse, anything else labelled honestly); **AI document processing with human review** (local deterministic engine only — `src/lib/ai/local-engine.ts`, `healthos-local-doc-1`, no external provider, no spend; classification + extraction jobs with confidence; < 0.70 → needs-review, cannot file until a human verifies every field; Extracted = dashed tag, Verified = solid + ✓; every review action audited); **Workflow engine** (`/app/workflows`, `/[id]`, `/new` — server-side transitions; manual advance one step, complete only from the last step, cancel with reason; auto-start "Referral intake" on a classified referral; auto-advance "classified" when the document is classified/extracted and "task-assigned"/"task-created" when a linked task is created; step history from audit events); **Task management on the one model** (create-from-inbox and create-from-document via `relatedEntityType/Id`, detail shows the linked record; **D8 FIXED** — assignee dropdowns list only users with access to the task's facility, enforced server-side on create and reassign, not just in the UI); **Notifications** (`/app/notifications` + unread-count badge in the header nav — in-app only, pointer text never health details; created on task assigned, task escalated, document needs review, AI job needs review, workflow step waiting); **Deeper audit history** (`/app/audit` filters: action search, actor, entity type, date range; per-entity History sections on document, task and workflow detail pages; chain display + MFA-gated export unchanged).
+
+NOT built (later phases): clinic referral workflow (Phase 3); LTC observation + handover workflow (Phase 4); integration simulator (Phase 5). Each is labelled "Not built yet — Phase N" in the app — never presented as working.
+
+## Proven-good list (Phase 2 additions)
+
+- Inbox: aggregates 5 sources with no new table; clinic-before-LTC ordering; a clinic-only manager sees zero LTC items (tested); cross-tenant items never leak (tested).
+- Documents: retention = uploadedAt + org `dataRetentionDays` (2555 days, tested); versions carry sha256/byteSize/mimeType/storagePath; storage client initialises only from env — unconfigured, the upload page shows "Document storage is not set up yet" and offers no form (smoke-verified locally, where no keys exist).
+- AI: referral letter classifies `referral` at 0.82 and extracts patient/date/reference/physician; a vague note scores 0.35/0.30 and lands in needs-review; filing is refused until every extracted field is verified (tested); a field-less needs-review document is resolved by the human confirm step itself (tested); the engine never invents a field (tested).
+- Workflows: manual advance / complete-from-last-step / cancel-with-reason all enforced (tested); a classified referral auto-starts "Referral intake" at step `classified` (tested); creating a task linked to the document auto-advances `task-assigned` (tested); invalid transitions are rejected and leave state unchanged (tested).
+- Tasks: out-of-facility assignee refused on create AND on reassign (tested); assigning notifies the assignee with pointer-only text; escalating notifies the facility manager (tested).
+- Notifications: mark read / mark all read / unread count (tested); a user cannot mark another user's notification read (tested).
+- Audit: action/actor/entity-type/date-range filters (tested); per-entity history on all three detail pages; chain still verifies end to end (smoke).
+- Seed: reconciles on consecutive runs (1 org · 2 facilities · 4 locations · 4 departments · 6 users · 6 roles (115 permissions) · 5 tasks (10 history events) · 4 notifications · 2 workflow templates · 4 communication events · 3 documents (6 AI jobs) · 1 workflow instance · audit chain OK).
+
+## Regression gate
+
+Run before any ship:
+
+```sh
+npm run build        # Next.js production build, clean
+npx tsc --noEmit     # typecheck, clean
+npm test             # vitest: permissions + auth + audit chain + tasks + RLS + seed + ai-engine + documents + workflows + inbox + notifications + audit-history (needs TEST_DATABASE_URL)
+```
+
+Current status (Phase 2, Dec 7, 2026 — builder verification; independent QA + live-browser UAT still owed):
+- `npm test`: **88 passed / 0 failed** (Phase 1 suite 46 + new: ai-engine 7, documents 8, workflows 7, inbox 7, notifications 7, audit-history 5, seed updated — integration vs real local Postgres, incl. cross-tenant and cross-facility negative tests).
+- `npx tsc --noEmit`: clean, 0 errors.
+- `npm run build`: clean, 28 routes (was 21), zero warnings.
+- `npm run regression` (build + full suite): exit 0, 88/88.
+- Local production smoke (fresh build, freshly seeded dev DB, harness `scripts/smoke.mjs`): **72/72** — Phase 1 matrix (sign-in → forced MFA enrol → TOTP verify → backup code use + reuse rejected → audit CSV export matrix → facility create via the real service layer + audit chain verifies → all app pages 200 with live seed content → task detail with history → viewport checks 1440 + 390, no horizontal overflow) plus Phase 2: inbox lists seeded communication + task, documents list shows seeded referral + retention, upload page shows the storage-not-set-up state, workflows list shows the Referral intake template + running instance, reception's seeded notification renders, document detail shows extracted fields + the "Processed locally" label, workflow page links a running instance. Dev DB left pristine after verification (reset + re-seeded, 6 users, 0 MFA enrolled).
+- Seed re-run reconciles (see Proven-good list).
+- Live-browser UAT (user's phone + real Safari) still owed per the standing UAT rule; independent QA required before handover.
+
+## Known limitations (Phase 2)
+
+- **Document upload is NOT verified live: no Supabase project, bucket, or keys exist yet** (see HOSTED-DB-WIRING.md §4 — the dashboard steps to create the private `documents` bucket and set NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY). The upload path is code-complete and unit-tested at the service layer (metadata + local AI processing), but no file has ever been stored in the bucket. Until the bucket exists, the live upload page correctly shows "Document storage is not set up yet" — this is the honest state, not a defect.
+- Seeded documents have `storagePath: null` by design (no bytes were ever uploaded for them) — the detail page says so honestly ("File bytes not stored — storage not set up when seeded").
+- PDF text extraction depends on pdf-parse (free, pure JS, installed and unit-tested against an unreadable PDF buffer); a real multi-page PDF has not been run through it end to end in this environment.
+- The smoke harness corrected one Phase 1 check: the audit-page assertion looked for capital-"V" "Verified", but the pill has always read "Chain verified" (lowercase v) — the check now matches the literal pill text. No product code changed for this.
+
 ## Phase 1 scope (what is built — and what is NOT)
 
 Built (Dec 6, 2026): **App scaffold + design-system adoption** (registry vendored via `scripts/sync-design-system.mjs` — the registry remains the source of truth; HealthOS teal theme; `@shared/voice` + `@shared/genie` vendored via `scripts/sync-shared.mjs` for Phase 2/Voice wiring, not copied by hand); **Prisma schema for all 22 shared entities** (§3) with `organizationId` + `facilityId` on every org-owned row, migrations, indexes, retention controls (`Organization.dataRetentionDays`, `Document.retentionUntil`); **Supabase Auth + native TOTP MFA adapter** (`src/lib/supabase-auth.ts` — written + unit-tested against a stub client; live verification pending the hosted project) **and the live local server auth** (bcrypt + server sessions + TOTP MFA + single-use backup codes, OneDocket bar); **roles/permissions** (HCM capability-matrix shape, 6 healthcare roles, server-enforced on every route and mutation, deny-by-default); **shared navigation** (Clinic Operations / LTC Operations module switcher shell — shell only); **organisation/facility/location/department management** (CRUD, synthetic demo tenant only); **audit framework** (server-side append-only hash-chained `audit_events`, audit-of-audit, CSV export gated behind MFA step-up); **demo tenant seeder** (Maple Grove Care Group, synthetic, idempotent, self-checking reconcile line); **tenant RLS** (`supabase/rls.sql`, proven by cross-tenant negative tests against a restricted role).
 
-NOT built (later phases): unified inbox, document upload/parse/file/retention, AI document processing, workflow engine execution, task management across shifts (Phase 2); clinic referral workflow (Phase 3); LTC observation + handover workflow (Phase 4); integration simulator (Phase 5). Each is labelled "Not built yet — Phase N" in the app — never presented as working.
+NOT built (later phases — the Phase 2 items listed here are DONE, see the Phase 2 section above): clinic referral workflow (Phase 3); LTC observation + handover workflow (Phase 4); integration simulator (Phase 5). Each is labelled "Not built yet — Phase N" in the app — never presented as working.
 
 ## Proven-good list (Phase 1)
 
@@ -62,14 +105,12 @@ Current status (Phase 1 fix round, Dec 7, 2026 — independent QA returned NO SH
 - **Not built (by design, recorded):** D7 — no show/hide password toggle or forgot-password (admin resets MFA); D8 — task assignee dropdowns list all org users (recorded for the Phase 2 permissions review).
 - **Reset side-effect found and fixed in this round:** `prisma migrate reset` drops the `healthos_rls` role's USAGE grant on schema `public` in the test DB, which broke the RLS suite (`permission denied for schema public`). `tests/rls.test.ts` now re-grants USAGE + SELECT in `beforeAll`, so the suite is self-sufficient after any reset.
 
-## Known limitations (Phase 1)
+## Known limitations (Phase 1 — still true in Phase 2)
 
 - No hosted database yet (needs a browser dashboard step — see HOSTED-DB-WIRING.md). The Vercel deployment cannot sign in or show organisation data until one is connected. Wiring note: `HOSTED-DB-WIRING.md`. No production deploy until the hosted DB exists.
 - No Vercel project yet (Dec 6, ~7:10 p.m.): `create_git_project` failed — the team's GitHub integration is not installed/scoped to the new `healthos` repo. Dashboard step (install/extend the Vercel GitHub app for `Rtumma756` to include `healthos`), then re-run the command in HOSTED-DB-WIRING.md. No plain project was created as a workaround, so the name stays free.
 - Supabase Auth + native TOTP MFA adapter is written but NOT verified against a live Supabase project (no CLI/token in this environment; Docker unavailable so no local `supabase start`). The live auth path is the local server auth; the Supabase path activates only with `AUTH_PROVIDER=supabase` + hosted credentials.
 - Supabase MFA has NO native backup codes. In Supabase mode, MFA recovery is an admin action (unenrol so the user can re-enrol); the local path's single-use backup codes do not carry over.
 - MFA enrolment requires an authenticator app; there is no self-service MFA reset (Organization Admin resets it).
-- Document bytes are NOT stored yet (no Supabase Storage bucket wired; `DocumentVersion.storagePath` is null until Phase 2).
-- The start/stop timer, workflow execution, AI processing, and integrations are Phase 2+ — the tables exist, the engines do not.
 - Local build quirk (this VM only): `binaries.prisma.sh` is unreachable from the egress proxy (ECONNRESET), so `prisma generate` and the `@prisma/engines` postinstall fail on a fresh `npm install`. Workaround used here: install with `npm install --ignore-scripts`, copy the query-engine binary from OneDocket's `node_modules` (`node_modules/prisma/libquery_engine-debian-openssl-3.0.x.so.node` + `@prisma/engines/`), then `npx prisma generate`. Vercel builds on its own network and is unaffected.
 - Tasks are never hard-deleted (their append-only history cannot be cascade-deleted by design); "delete" is a status transition. Facilities with tasks cannot be deleted until the tasks are finished or moved.

@@ -13,6 +13,26 @@ import { getCurrentSession } from "./session";
 import { okState, toActionState, type ActionState } from "./action-helpers";
 import { createDepartment, createFacility, createLocation, deleteFacility, updateFacility } from "./services/orgs";
 import { createTask, transitionTask, type TaskTransition } from "./services/tasks";
+import {
+  MAX_FILE_BYTES,
+  createDocumentRecordInTx,
+  extractTextFromUpload,
+  fileDocument,
+  confirmDocument,
+  processDocument,
+  reviewAiResult,
+  sha256Hex,
+} from "./services/documents";
+import { isStorageConfigured, uploadDocumentBytes } from "./storage";
+import {
+  advanceWorkflow,
+  cancelWorkflow,
+  completeWorkflow,
+  createTemplate,
+  startWorkflow,
+} from "./services/workflows";
+import { markAllNotificationsRead, markNotificationRead } from "./services/notifications";
+import { getInboxItems } from "./services/inbox";
 import type { SessionContext } from "./auth";
 
 async function authed(): Promise<SessionContext | ActionState> {
@@ -139,6 +159,8 @@ export async function createTaskAction(_prev: ActionState, fd: FormData): Promis
       dueAt,
       assigneeId: formStr(fd, "assigneeId") || undefined,
       originShift: formStr(fd, "originShift") || undefined,
+      relatedEntityType: formStr(fd, "relatedEntityType") || undefined,
+      relatedEntityId: formStr(fd, "relatedEntityId") || undefined,
     });
   } catch (e) {
     return toActionState(e);
@@ -164,4 +186,237 @@ export async function transitionTaskAction(_prev: ActionState, fd: FormData): Pr
   }
   revalidatePath("/app/tasks");
   return okState("Task updated.");
+}
+
+// ---------- Documents ----------
+
+export async function uploadDocumentAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  if (!isStorageConfigured()) {
+    return { ok: false, message: "Document storage is not set up yet — ask your Organization Admin to create the private documents bucket and set the storage keys (see HOSTED-DB-WIRING.md)." };
+  }
+  const title = formStr(fd, "title");
+  const file = fd.get("file");
+  if (!title) return { ok: false, message: "Give the document a title." };
+  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose a file to upload." };
+  if (file.size > MAX_FILE_BYTES) return { ok: false, message: "That file is over the 10 MB limit." };
+  const db = getDb();
+  const facilityId = formStr(fd, "facilityId") || null;
+  try {
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const sha = sha256Hex(bytes);
+    const docId = crypto.randomUUID();
+    // Bytes first (private bucket), then the metadata row + local AI
+    // processing in one transaction. If the DB step fails the bytes
+    // are orphaned in the bucket — a storage-only object, never a
+    // document row without bytes.
+    const storagePath = await uploadDocumentBytes(ctx.user.organizationId, docId, 1, bytes, file.type || "application/octet-stream");
+    const { text, note } = await extractTextFromUpload(bytes, file.type || "", file.name);
+    await db.$transaction(async (tx) => {
+      await createDocumentRecordInTx(tx, ctx, {
+        id: docId,
+        title,
+        facilityId,
+        fileName: file.name,
+        mimeType: file.type || "application/octet-stream",
+        byteSize: file.size,
+        sha256: sha,
+        storagePath,
+      });
+      await processDocument(tx, ctx, docId, text, note);
+    });
+    revalidatePath("/app/documents");
+    redirect(`/app/documents/${docId}`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+// ---------- Workflows ----------
+
+export async function createWorkflowTemplateAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const name = formStr(fd, "name");
+  const module = formStr(fd, "module") || "shared";
+  const steps = formStr(fd, "steps")
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!name) return { ok: false, message: "Give the template a name." };
+  try {
+    await createTemplate(getDb(), ctx, { name, module, description: formStr(fd, "description") || undefined, steps });
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/workflows");
+  redirect("/app/workflows");
+}
+
+export async function startWorkflowAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const templateId = formStr(fd, "templateId");
+  if (!templateId) return { ok: false, message: "Choose a template first." };
+  try {
+    const { id } = await startWorkflow(getDb(), ctx, {
+      templateId,
+      facilityId: formStr(fd, "facilityId") || undefined,
+      documentId: formStr(fd, "documentId") || undefined,
+    });
+    revalidatePath("/app/workflows");
+    redirect(`/app/workflows/${id}`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function advanceWorkflowAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose a workflow first." };
+  try {
+    await advanceWorkflow(getDb(), ctx, id);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/workflows");
+  return okState("Workflow moved to the next step.");
+}
+
+export async function completeWorkflowAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose a workflow first." };
+  try {
+    await completeWorkflow(getDb(), ctx, id);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/workflows");
+  return okState("Workflow completed.");
+}
+
+export async function cancelWorkflowAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  const reason = formStr(fd, "reason");
+  if (!id || !reason) return { ok: false, message: "Say why this workflow is cancelled." };
+  try {
+    await cancelWorkflow(getDb(), ctx, id, reason);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/workflows");
+  return okState("Workflow cancelled.");
+}
+
+// ---------- Document review ----------
+
+export async function reviewAiResultAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const resultId = formStr(fd, "resultId");
+  const fieldKey = formStr(fd, "fieldKey");
+  const value = formStr(fd, "value");
+  if (!resultId || !fieldKey || !value) return { ok: false, message: "Fill in the field value before verifying it." };
+  try {
+    await reviewAiResult(getDb(), ctx, resultId, { fieldKey, value });
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/documents");
+  return okState("Field verified.");
+}
+
+export async function confirmDocumentAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose a document first." };
+  try {
+    await confirmDocument(getDb(), ctx, id);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/documents");
+  return okState("Document confirmed — verified.");
+}
+
+export async function fileDocumentAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose a document first." };
+  try {
+    await fileDocument(getDb(), ctx, id);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/documents");
+  return okState("Document filed.");
+}
+
+// ---------- Notifications ----------
+
+export async function markNotificationReadAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose a notification first." };
+  try {
+    await markNotificationRead(getDb(), ctx, id);
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/notifications");
+  revalidatePath("/app/inbox");
+  return okState("Marked as read.");
+}
+
+export async function markAllNotificationsReadAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  try {
+    const n = await markAllNotificationsRead(getDb(), ctx);
+    revalidatePath("/app/notifications");
+    revalidatePath("/app/inbox");
+    return okState(n === 0 ? "Nothing unread." : `${n} ${n === 1 ? "notification" : "notifications"} marked as read.`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+// ---------- Create a task from an inbox item ----------
+
+export async function createTaskFromInboxAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const sourceId = formStr(fd, "sourceId");
+  const sourceType = formStr(fd, "sourceType");
+  if (!sourceId || !sourceType) return { ok: false, message: "Choose an inbox item first." };
+  const db = getDb();
+  try {
+    const items = await getInboxItems(db, ctx, { module: "all" });
+    const item = items.find((i) => i.sourceId === sourceId && i.sourceType === sourceType);
+    if (!item) return { ok: false, message: "That inbox item is no longer there." };
+    const relatedType = sourceType === "document" ? "document" : sourceType === "communication" ? "communication" : null;
+    await createTask(db, ctx, {
+      title: `Follow up: ${item.title}`.slice(0, 200),
+      description: `From the inbox (${item.kind}): ${item.summary}`.slice(0, 500),
+      module: item.module === "shared" ? "shared" : item.module,
+      facilityId: item.facilityId ?? undefined,
+      relatedEntityType: relatedType ?? undefined,
+      relatedEntityId: relatedType ? sourceId : undefined,
+    });
+  } catch (e) {
+    return toActionState(e);
+  }
+  revalidatePath("/app/tasks");
+  revalidatePath("/app/inbox");
+  return okState("Follow-up task created.");
 }

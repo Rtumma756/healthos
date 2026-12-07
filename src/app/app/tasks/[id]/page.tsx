@@ -17,6 +17,8 @@ import { priorityPill, taskPill } from "@/components/task-pill";
 import { durationLabel } from "@/lib/format";
 import { transitionTaskAction } from "@/lib/actions";
 import { ActionForm } from "@/components/action-form";
+import { listAssigneesForFacility } from "@/lib/services/assignees";
+import { getEntityAuditEvents } from "@/lib/services/audit-history";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +54,21 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
     orderBy: { at: "asc" },
     include: { actor: true },
   });
-  const people = await db.user.findMany({ where: { organizationId: task.organizationId }, orderBy: { name: "asc" } });
+  // Phase 2 (D8 fix): the reassign dropdown lists only users with
+  // access to this task's facility — never every org user.
+  const people = await listAssigneesForFacility(db, task.organizationId, task.facilityId);
+  const linkedDoc =
+    task.relatedEntityType === "document" && task.relatedEntityId
+      ? await db.document.findUnique({ where: { id: task.relatedEntityId }, select: { id: true, title: true, status: true } })
+      : null;
+  const linkedWorkflow =
+    task.relatedEntityType === "workflow" && task.relatedEntityId
+      ? await db.workflowInstance.findUnique({
+          where: { id: task.relatedEntityId },
+          select: { id: true, currentStep: true, status: true, template: { select: { name: true } } },
+        })
+      : null;
+  const auditHistory = await getEntityAuditEvents(db, ctx, "Task", task.id);
   const canUpdate = hasPermission(ctx.user.roles, "tasks", "update");
   const isAssignee = task.assigneeId === ctx.user.id;
   const isManager = ctx.user.roles.includes("Organization Admin") || ctx.user.roles.includes("Facility Manager");
@@ -75,6 +91,22 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               {task.escalated && <StatusPill variant="danger">Escalated</StatusPill>}
             </div>
             {task.description ? <p className="mt-3 text-sm">{task.description}</p> : null}
+            {linkedDoc || linkedWorkflow || task.relatedEntityType === "communication" ? (
+              <p className="mt-3 text-sm text-ink-2">
+                From:{" "}
+                {linkedDoc ? (
+                  <>
+                    Document — <Link href={`/app/documents/${linkedDoc.id}`} className="font-semibold text-accent">{linkedDoc.title}</Link> · {linkedDoc.status}
+                  </>
+                ) : linkedWorkflow ? (
+                  <>
+                    Workflow — <Link href={`/app/workflows/${linkedWorkflow.id}`} className="font-semibold text-accent">{linkedWorkflow.template.name}</Link> · step {linkedWorkflow.currentStep ?? "—"} · {linkedWorkflow.status}
+                  </>
+                ) : (
+                  <>Inbox message — <Link href="/app/inbox" className="font-semibold text-accent">open the inbox</Link></>
+                )}
+              </p>
+            ) : null}
 
             {canUpdate && task.status !== "done" && (
               <div className="mt-4 border-t border-border pt-4">
@@ -122,6 +154,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                           <option key={p.id} value={p.id}>{p.name}</option>
                         ))}
                       </select>
+                      <p className="text-xs text-ink-2">Only people with access to this task’s facility are listed.</p>
                     </ActionForm>
                   </div>
                 </details>
@@ -156,6 +189,27 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
             )}
             <p className="mt-3 text-sm text-ink-2">
               History is append-only: entries can never be edited or deleted, so this record is the supervisor’s source of truth.
+            </p>
+          </Card>
+
+          <Card className="p-4">
+            <h2 className="text-h2">Audit history — every change to this task</h2>
+            {auditHistory.length === 0 ? (
+              <p className="mt-2 text-sm text-ink-2">No audit events yet.</p>
+            ) : (
+              <ol className="mt-2 space-y-3">
+                {auditHistory.map((e) => (
+                  <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
+                    <p className="font-semibold">{e.action}</p>
+                    <p className="text-ink-2">
+                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {new Date(e.createdAt).toLocaleString("en-CA")}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p className="mt-3 text-sm">
+              <Link href="/app/audit" className="font-semibold text-accent">See the full audit log →</Link>
             </p>
           </Card>
         </div>

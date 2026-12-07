@@ -8,6 +8,8 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 const smokeDir = dirname(fileURLToPath(import.meta.url));
+// Stable seed id of the referral document (prisma/seed.ts).
+const SEEDED_REFERRAL_DOC_ID = "20000000-0000-0000-0000-000000000001";
 const requireHos = createRequire("/home/hatch/workspace/healthos-app/package.json");
 const requireCrm = createRequire("/home/hatch/workspace/crm/package.json");
 const { authenticator } = requireHos("otplib");
@@ -156,13 +158,50 @@ try {
       check("facility create via service + audit chain verifies", false, (e.stdout || e.stderr || e.message || "").trim().slice(0, 300));
     }
     adminCookie = [...jar.entries()].map(([k, val]) => `${k}=${val}`).join("; ");
-    for (const p of ["/app", "/app/tasks", "/app/facilities", "/app/locations", "/app/departments", "/app/organizations", "/app/audit", "/app/settings", "/app/clinics", "/app/ltc"]) {
+    for (const p of ["/app", "/app/tasks", "/app/facilities", "/app/locations", "/app/departments", "/app/organizations", "/app/audit", "/app/settings", "/app/clinics", "/app/ltc", "/app/inbox", "/app/documents", "/app/documents/new", "/app/workflows", "/app/notifications"]) {
       const r = await fetchWithCookies(`${BASE}${p}`);
       const t = await r.text();
       check(`GET ${p} 200`, r.status === 200, r.status === 200 ? "" : `got ${r.status}`);
       if (p === "/app/tasks") check("tasks page lists seeded task", t.includes("Review morning observation notes"));
       if (p === "/app/facilities") check("facilities page lists Maple Grove LTC", t.includes("Maple Grove LTC"));
-      if (p === "/app/audit") check("audit page shows chain verified", t.includes("Verified"));
+      if (p === "/app/audit") check("audit page shows chain verified", t.includes("Chain verified"));
+      if (p === "/app/inbox") check("inbox lists seeded communication + task", t.includes("Family called about a referral") && t.includes("Review morning observation notes"));
+      if (p === "/app/documents") check("documents list shows seeded referral + retention", t.includes("Referral letter — cardiology") && t.includes("Keep until"));
+      if (p === "/app/documents/new") check("upload page shows storage-not-set-up state (no bucket locally)", t.includes("Document storage is not set up yet"));
+      if (p === "/app/workflows") check("workflows list shows Referral intake template + running instance", t.includes("Referral intake") && t.includes("Running"));
+      if (p === "/app/notifications") check("notifications page shows admin has nothing unread (seeded notes belong to other users)", t.includes("Nothing unread"));
+    }
+    // Phase 2 detail pages: seeded referral document (needs-review flow
+    // visible) + its auto-started workflow instance.
+    {
+      const d = await fetchWithCookies(`${BASE}/app/documents/${SEEDED_REFERRAL_DOC_ID}`);
+      const dt = await d.text();
+      check("GET /app/documents/[id] 200 + extracted fields + local-engine label", d.status === 200 && dt.includes("What the system read") && dt.includes("Processed locally"));
+      const wf = await fetchWithCookies(`${BASE}/app/workflows`);
+      const wft = await wf.text();
+      check("workflows page links a running instance", wft.includes("/app/workflows/"));
+    }
+    // Reception has a seeded notification — sign in as reception, enrol
+    // MFA, and confirm the notification renders (pointer text only).
+    {
+      const { res } = await signIn("reception@maple-grove.demo", "healthos-demo-2026");
+      check("reception sign-in 200", res.status === 200);
+      const rbegin = await fetchWithCookies(`${BASE}/api/auth/mfa/setup-begin`);
+      const rbdata = await rbegin.json().catch(() => ({}));
+      const rgood = await fetchWithCookies(`${BASE}/api/auth/mfa/setup-complete`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secret: rbdata.secret, code: authenticator.generate(rbdata.secret) }),
+      });
+      check("reception MFA enrol 200", rgood.status === 200);
+      const rn = await fetchWithCookies(`${BASE}/app/notifications`);
+      const rnt = await rn.text();
+      check("reception notifications list shows seeded notification", rn.status === 200 && rnt.includes("2 tasks are open at Riverside Clinic"));
+      // Back to admin for the remaining checks.
+      await signIn("admin@maple-grove.demo", "healthos-demo-2026");
+      await fetchWithCookies(`${BASE}/api/auth/mfa/verify`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: authenticator.generate(adminSecret) }),
+      });
+      adminCookie = [...jar.entries()].map(([k, val]) => `${k}=${val}`).join("; ");
     }
     const d = await fetchWithCookies(`${BASE}/app/tasks/10000000-0000-0000-0000-000000000001`);
     const dt = await d.text();
@@ -184,7 +223,7 @@ try {
     for (const [label, width] of [["desktop", 1440], ["phone", 390]]) {
       const page = await context.newPage();
       await page.setViewportSize({ width, height: 844 });
-      for (const path of ["/", "/auth/signin", "/app", "/app/tasks", "/app/facilities", "/app/audit"]) {
+      for (const path of ["/", "/auth/signin", "/app", "/app/tasks", "/app/facilities", "/app/audit", "/app/inbox", "/app/documents", "/app/workflows", "/app/notifications"]) {
         await page.goto(`${BASE}${path}`, { waitUntil: "networkidle" });
         const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
         check(`viewport ${label} ${path}: no horizontal overflow`, m.sw <= m.iw, `scrollWidth=${m.sw} innerWidth=${m.iw}`);

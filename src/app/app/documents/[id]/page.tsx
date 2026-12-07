@@ -1,0 +1,315 @@
+// Document detail — P6 + design-pack screen 2. The document on the
+// left, what the system read on the right. Extracted fields are
+// dashed + "Extracted"; verified fields are solid + "✓ Verified".
+// Nothing is filed until a person confirms it. Details live in a
+// right-side rail (ADO pattern): retention, versions, provenance,
+// linked workflow and tasks, history.
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireSession } from "@/lib/session";
+import { getDb } from "@/lib/db";
+import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "@/lib/access";
+import { hasPermission } from "@/lib/permissions";
+import { Callout, Card, EmptyState, PageHeader } from "@/components/ui";
+import { StatusPill } from "@/components/design-system";
+import { PersonCell } from "@/components/avatar";
+import { durationLabel } from "@/lib/format";
+import { ActionForm } from "@/components/action-form";
+import { confirmDocumentAction, fileDocumentAction, reviewAiResultAction } from "@/lib/actions";
+import { getEntityAuditEvents } from "@/lib/services/audit-history";
+import { LOCAL_ENGINE } from "@/lib/ai/local-engine";
+import type { ExtractedField } from "@/lib/ai/local-engine";
+
+export const dynamic = "force-dynamic";
+
+function statusPill(status: string) {
+  if (status === "filed") return <StatusPill variant="success">Filed</StatusPill>;
+  if (status === "verified") return <StatusPill variant="success">Verified</StatusPill>;
+  if (status === "extracted") return <StatusPill variant="info">Extracted</StatusPill>;
+  if (status === "classified") return <StatusPill variant="info">Classified</StatusPill>;
+  return <StatusPill variant="warning">Received</StatusPill>;
+}
+
+export default async function DocumentDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requireSession();
+  const db = getDb();
+  const { id } = await params;
+  const doc = await db.document.findUnique({
+    where: { id },
+    include: {
+      facility: true,
+      createdBy: true,
+      versions: { orderBy: { versionNo: "desc" } },
+      aiJobs: { include: { results: true }, orderBy: { createdAt: "asc" } },
+    },
+  });
+  if (!doc) notFound();
+  try {
+    requireOrgAccess(ctx, doc.organizationId);
+    const allowed = await facilityIdsFor(db, ctx);
+    requireFacilityAccess(ctx, allowed, doc.facilityId);
+  } catch {
+    return <EmptyState title="You cannot view this document" body="This document belongs to another organisation or a facility you do not have access to." />;
+  }
+  const classificationJob = doc.aiJobs.find((j) => j.kind === "classification");
+  const extractionJob = doc.aiJobs.find((j) => j.kind === "extraction");
+  const extractionResult = extractionJob?.results[0];
+  const output = (extractionResult?.output ?? {}) as {
+    fields?: ExtractedField[];
+    extractedText?: string | null;
+    extractionNote?: string | null;
+  };
+  const fields = output.fields ?? [];
+  const verifiedCount = fields.filter((f) => f.verified).length;
+  const needsReview = doc.aiJobs.some((j) => j.status === "needs-review");
+  const canUpdate = hasPermission(ctx.user.roles, "documents", "update");
+  const linkedWorkflows = await db.workflowInstance.findMany({
+    where: { organizationId: doc.organizationId },
+    include: { template: true },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+  });
+  const myWorkflows = linkedWorkflows.filter(
+    (w) => (w.context as { documentId?: string } | null)?.documentId === doc.id,
+  );
+  const linkedTasks = await db.task.findMany({
+    where: { organizationId: doc.organizationId, relatedEntityType: "document", relatedEntityId: doc.id },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+    include: { assignee: true },
+  });
+  const jobIds = doc.aiJobs.map((j) => j.id);
+  const history = await getEntityAuditEvents(
+    db,
+    ctx,
+    "Document",
+    doc.id,
+    [
+      ...jobIds.map((jid) => ({ entityType: "AiProcessingJob", entityId: jid })),
+      ...(extractionResult ? [{ entityType: "AiProcessingResult", entityId: extractionResult.id }] : []),
+    ],
+  );
+  const pastRetention = doc.retentionUntil ? doc.retentionUntil < new Date() : false;
+  const openFor = durationLabel(doc.createdAt, new Date());
+
+  return (
+    <div>
+      <PageHeader
+        title={doc.title}
+        sub={`${doc.facility?.name ?? "Organisation-wide"} · received ${new Date(doc.createdAt).toLocaleString("en-CA")} · uploaded by ${doc.createdBy?.name ?? "unknown"}`}
+        action={<Link href="/app/documents" className="text-sm font-semibold text-accent">← All documents</Link>}
+      />
+
+      <div className="grid gap-4 min-[840px]:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-4">
+          <Card className="p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              {statusPill(doc.status)}
+              {doc.classification ? <StatusPill variant="neutral">{doc.classification}</StatusPill> : null}
+              {needsReview ? <StatusPill variant="warning">Needs human review</StatusPill> : null}
+              {pastRetention ? <StatusPill variant="danger">Past retention — review</StatusPill> : null}
+            </div>
+            <p className="mt-3 text-sm text-ink-2">
+              Processed locally — no external AI provider. Engine: {LOCAL_ENGINE.modelId}. Nothing is filed until you confirm it.
+            </p>
+            {output.extractionNote ? (
+              <div className="mt-3"><Callout tone="warn">{output.extractionNote}</Callout></div>
+            ) : null}
+            {extractionJob?.error ? (
+              <div className="mt-3"><Callout tone="warn">{extractionJob.error}</Callout></div>
+            ) : null}
+          </Card>
+
+          <Card className="p-4">
+            <h2 className="text-h2">What the system read</h2>
+            <p className="mt-1 text-sm text-ink-2">
+              Category: <b>{classificationJob ? ((classificationJob.results[0]?.output as { classification?: string } | null)?.classification ?? "—") : "—"}</b>
+              {" · "}Confidence:{" "}
+              <b>
+                {classificationJob?.results[0]?.confidence != null
+                  ? `${Math.round(classificationJob.results[0].confidence * 100)}%`
+                  : "—"}
+              </b>
+              {needsReview ? " — below the 70% review threshold, so a person must check it." : ""}
+            </p>
+            {fields.length > 0 ? (
+              <p className="mt-2 text-sm font-semibold">
+                {verifiedCount} of {fields.length} fields verified
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-ink-2">No fields were extracted from this document.</p>
+            )}
+            <div className="mt-3 space-y-3">
+              {fields.map((f) => (
+                <div
+                  key={f.key}
+                  className={`rounded-lg border p-3 ${f.verified ? "border-good bg-good-bg" : "border-dashed border-border bg-white"}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">{f.label}</span>
+                    {f.verified ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-good bg-white px-2 py-0.5 text-xs font-bold text-good">✓ Verified</span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-border bg-white px-2 py-0.5 text-xs font-bold text-ink-2">Extracted</span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-sm">{f.value}</p>
+                  <p className="mt-1 text-xs text-ink-2">
+                    Confidence {Math.round(f.confidence * 100)}% · Source: {f.source}
+                    {f.correctedValue && f.correctedValue !== f.value ? ` · Corrected by a reviewer` : ""}
+                  </p>
+                  {canUpdate && !f.verified && extractionResult ? (
+                    <div className="mt-2">
+                      <ActionForm action={reviewAiResultAction} submitLabel="Verify this field" pendingLabel="Verifying…">
+                        <input type="hidden" name="resultId" value={extractionResult.id} />
+                        <input type="hidden" name="fieldKey" value={f.key} />
+                        <label htmlFor={`field-${f.key}`} className="mb-1 block text-xs font-semibold text-ink-2">
+                          Correct the value if needed, then verify
+                        </label>
+                        <input
+                          id={`field-${f.key}`}
+                          name="value"
+                          defaultValue={f.value}
+                          className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+                        />
+                      </ActionForm>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            {output.extractedText ? (
+              <details className="mt-4">
+                <summary className="cursor-pointer text-sm font-semibold text-accent">Read the extracted text</summary>
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-muted-surface p-3 text-xs">{output.extractedText}</pre>
+              </details>
+            ) : null}
+
+            {canUpdate && doc.status !== "filed" && doc.status !== "verified" ? (
+              <div className="mt-4 border-t border-border pt-4">
+                <ActionForm action={confirmDocumentAction} submitLabel="Confirm and continue" pendingLabel="Confirming…">
+                  <input type="hidden" name="id" value={doc.id} />
+                </ActionForm>
+                <p className="mt-2 text-sm text-ink-2">
+                  Confirming needs every extracted field verified first. Low-confidence documents stay here until a person checks them.
+                </p>
+              </div>
+            ) : null}
+            {canUpdate && doc.status === "verified" ? (
+              <div className="mt-4 border-t border-border pt-4">
+                <ActionForm action={fileDocumentAction} submitLabel="File this document" pendingLabel="Filing…">
+                  <input type="hidden" name="id" value={doc.id} />
+                </ActionForm>
+              </div>
+            ) : null}
+          </Card>
+
+          {myWorkflows.length > 0 || linkedTasks.length > 0 ? (
+            <Card className="p-4">
+              <h2 className="text-h2">Linked work</h2>
+              {myWorkflows.map((w) => (
+                <p key={w.id} className="mt-2 text-sm">
+                  Workflow: <Link href={`/app/workflows/${w.id}`} className="font-semibold text-accent">{w.template.name}</Link>
+                  {" · "}step {w.currentStep ?? "—"} · {w.status}
+                </p>
+              ))}
+              {linkedTasks.map((t) => (
+                <p key={t.id} className="mt-2 text-sm">
+                  Task: <Link href={`/app/tasks/${t.id}`} className="font-semibold text-accent">{t.title}</Link>
+                  {" · "}{t.assignee ? t.assignee.name : "Needs an owner"} · {t.status}
+                </p>
+              ))}
+            </Card>
+          ) : null}
+
+          <Card className="p-4">
+            <h2 className="text-h2">History — what happened, and who did it</h2>
+            {history.length === 0 ? (
+              <p className="mt-2 text-sm text-ink-2">No history yet.</p>
+            ) : (
+              <ol className="mt-2 space-y-3">
+                {history.map((e) => (
+                  <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
+                    <p className="font-semibold">{e.action}</p>
+                    <p className="text-ink-2">
+                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {new Date(e.createdAt).toLocaleString("en-CA")}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p className="mt-3 text-sm">
+              <Link href="/app/audit" className="font-semibold text-accent">See the full audit log →</Link>
+            </p>
+          </Card>
+        </div>
+
+        <aside className="min-w-0">
+          <Card className="p-4">
+            <h2 className="text-h2">Details</h2>
+            <dl className="mt-3 space-y-3 text-sm">
+              <div>
+                <dt className="text-ink-2">Uploaded by</dt>
+                <dd className="mt-1 font-semibold">
+                  {doc.createdBy ? <PersonCell name={doc.createdBy.name} size={32} /> : "Unknown"}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-ink-2">Received</dt>
+                <dd>{new Date(doc.createdAt).toLocaleString("en-CA")}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-ink-2">Waiting for</dt>
+                <dd className="font-semibold">{openFor}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-ink-2">Keep until</dt>
+                <dd className="font-semibold">{doc.retentionUntil ? new Date(doc.retentionUntil).toLocaleDateString("en-CA") : "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-2">Source</dt>
+                <dd>{doc.source}{doc.provenance && typeof doc.provenance === "object" ? ` · ${(doc.provenance as { fileName?: string }).fileName ?? ""}` : ""}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-2">AI jobs</dt>
+                <dd className="mt-1 space-y-1">
+                  {doc.aiJobs.length === 0 ? (
+                    <span className="text-ink-2">No processing jobs yet.</span>
+                  ) : (
+                    doc.aiJobs.map((j) => (
+                      <p key={j.id}>
+                        {j.kind} · {j.status}
+                        {j.results[0]?.confidence != null ? ` · ${Math.round(j.results[0].confidence * 100)}% confident` : ""}
+                        <span className="block text-xs text-ink-2">Model: {j.modelId ?? "—"} ({j.provider ?? "—"})</span>
+                      </p>
+                    ))
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-2">Versions</dt>
+                <dd className="mt-1 space-y-1">
+                  {doc.versions.map((v) => (
+                    <p key={v.id}>
+                      v{v.versionNo} · {v.mimeType ?? "file"} · {Math.round(v.byteSize / 1024)} KB
+                      <span className="block break-all font-mono text-xs text-ink-2">sha256 {v.sha256.slice(0, 16)}…</span>
+                      <span className="block text-xs text-ink-2">{v.storagePath ? `Stored: ${v.storagePath}` : "File bytes not stored — storage not set up when seeded."}</span>
+                    </p>
+                  ))}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-ink-2">Facility</dt>
+                <dd>{doc.facility?.name ?? "Organisation-wide"}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-ink-2">Last modified</dt>
+                <dd>{new Date(doc.updatedAt).toLocaleString("en-CA")}</dd>
+              </div>
+            </dl>
+          </Card>
+        </aside>
+      </div>
+    </div>
+  );
+}

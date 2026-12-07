@@ -49,8 +49,9 @@ DATABASE_URL=<direct URI, port 5432, redacted>
 The seed is idempotent (it upserts the Maple Grove Care Group demo
 tenant) and self-checks: it must print `Seed reconciles.` — 1 org ·
 2 facilities · 4 locations · 4 departments · 6 users · 6 roles
-(115 permissions) · 5 tasks (10 history events) · 3 notifications ·
-2 workflow templates · audit chain OK. If it fails, do NOT point the
+(115 permissions) · 5 tasks (10 history events) · 4 notifications ·
+2 workflow templates · 4 communication events · 3 documents (6 AI jobs)
+· 1 workflow instance · audit chain OK. If it fails, do NOT point the
 live app at the database.
 
 ## 3. Set environment variables on the Vercel project (production)
@@ -84,19 +85,44 @@ For the Supabase Auth path (later, after step 6 verification):
 - `NEXT_PUBLIC_SUPABASE_URL` — the Project URL from Project Settings → API
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — the `anon` `public` key
 
-## 4. Enable email confirmation in Supabase Auth (for the Supabase path)
+## 4. Create the private `documents` Storage bucket (Phase 2 uploads)
+
+Document upload needs this bucket; without it the upload page shows a
+plain "document storage is not set up yet" state and no file is stored
+anywhere. In the Supabase dashboard, same project:
+
+1. **Storage → New bucket**
+   - **Name:** `documents`
+   - **Public bucket:** OFF (private — files are only reachable through
+     the app's signed URLs, never a public link)
+   - Leave the defaults for everything else; create the bucket.
+2. No storage policies need hand-writing for the demo: the app uses the
+   service-role key server-side only (never in the browser), so only the
+   server can read/write the bucket.
+3. Set on the Vercel project (production only), alongside DATABASE_URL:
+   - `NEXT_PUBLIC_SUPABASE_URL` — the Project URL from Project Settings → API
+   - `SUPABASE_SERVICE_ROLE_KEY` — the `service_role` key from Project Settings → API
+     (secret — server only, never print it, never put it in the browser)
+4. Redeploy once (Deployments → ⋯ → Redeploy) so the new variables take
+   effect, then open the live app → Documents → Upload a document and
+   confirm the form appears (it is hidden until the keys are set).
+5. Verify the bucket path: after one upload, Storage → `documents`
+   should show `<orgId>/<documentId>/v1`. The document detail page shows
+   the same path, the sha256, and the retention date.
+
+## 5. Enable email confirmation in Supabase Auth (for the Supabase path)
 
 Dashboard → Authentication → Providers → Email: **Confirm email ON**.
 Supabase Auth is only used when `AUTH_PROVIDER=supabase`; the local
 path does not use Supabase Auth at all.
 
-## 5. Deploy
+## 6. Deploy
 
 Pushing to `main` deploys automatically (Git-linked project). After
 setting the env vars, redeploy once from the Vercel dashboard
 (Deployments → ⋯ → Redeploy) or push an empty commit.
 
-## 6. Verify live
+## 7. Verify live
 
 - Open the production URL — the homepage loads.
 - Sign in as `admin@maple-grove.demo` (demo password in

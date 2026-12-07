@@ -12,7 +12,9 @@ export function TaskForm({
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   facilities: { id: string; name: string }[];
-  people: { id: string; name: string }[];
+  // Phase 2 (D8 fix): each person carries the facilities they can
+  // work at, so the assignee list follows the chosen facility.
+  people: { id: string; name: string; facilityIds: string[] }[];
 }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -20,6 +22,11 @@ export function TaskForm({
   const [module, setModule] = useState("shared");
   const [facilityId, setFacilityId] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
+  // Only people with access to the chosen facility (or an
+  // organisation-wide task, where everyone is in scope).
+  const scopedPeople = facilityId
+    ? people.filter((p) => p.facilityIds.includes(facilityId))
+    : people;
   const [dueAt, setDueAt] = useState("");
   return (
     <ActionForm action={action} submitLabel="Add task">
@@ -59,10 +66,10 @@ export function TaskForm({
           </select>
         </div>
         <div className="mb-3">
-          <label htmlFor="task-assignee" className="mb-1 block text-sm font-semibold text-ink">Assign to (optional)</label>
+          <label htmlFor="task-assignee" className="mb-1 block text-sm font-semibold text-ink">Assign to (optional) — only people with access to the facility</label>
           <select id="task-assignee" name="assigneeId" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className={inputCls}>
             <option value="">Needs an owner</option>
-            {people.map((p) => (
+            {scopedPeople.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </select>

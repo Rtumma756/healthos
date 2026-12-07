@@ -10,12 +10,17 @@ import { getDb, isDatabaseConfigured } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { DemoBanner, DbNotConnected } from "@/components/ui";
 import { SignOutButton } from "./signout-button";
+import { unreadNotificationCount } from "@/lib/services/notifications";
 
 export const dynamic = "force-dynamic";
 
 const NAV: { href: string; label: string; resource: string }[] = [
   { href: "/app", label: "Dashboard", resource: "organizations" },
+  { href: "/app/inbox", label: "Inbox", resource: "tasks" },
+  { href: "/app/documents", label: "Documents", resource: "documents" },
+  { href: "/app/workflows", label: "Workflows", resource: "workflows" },
   { href: "/app/tasks", label: "Tasks", resource: "tasks" },
+  { href: "/app/notifications", label: "Notifications", resource: "notifications" },
   { href: "/app/organizations", label: "Organisation", resource: "organizations" },
   { href: "/app/facilities", label: "Facilities", resource: "facilities" },
   { href: "/app/locations", label: "Locations", resource: "locations" },
@@ -41,6 +46,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const db = getDb();
   const org = await db.organization.findUnique({ where: { id: ctx.user.organizationId } });
   const visibleNav = NAV.filter((n) => hasPermission(ctx.user.roles, n.resource, "read"));
+  const unread = hasPermission(ctx.user.roles, "notifications", "read")
+    ? await unreadNotificationCount(db, ctx).catch(() => 0)
+    : 0;
 
   return (
     <div className="min-h-screen bg-page">
@@ -86,6 +94,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   className="inline-block rounded-md px-3 py-2 text-sm font-semibold text-ink-2 hover:bg-muted-surface hover:text-ink"
                 >
                   {n.label}
+                  {n.href === "/app/notifications" && unread > 0 ? (
+                    <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-accent px-1.5 py-0.5 text-xs font-bold text-white">
+                      {unread}
+                    </span>
+                  ) : null}
                 </Link>
               </li>
             ))}

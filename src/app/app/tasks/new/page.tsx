@@ -10,6 +10,7 @@ import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { createTaskAction } from "@/lib/actions";
 import { TaskForm } from "../task-form";
+import { listAssigneesForFacility } from "@/lib/services/assignees";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,9 @@ export default async function NewTaskPage() {
       where: { organizationId: ctx.user.organizationId, id: { in: allowed } },
       orderBy: { name: "asc" },
     }),
-    db.user.findMany({ where: { organizationId: ctx.user.organizationId }, orderBy: { name: "asc" } }),
+    // Phase 2 (D8 fix): assignees carry their facility access so the
+    // form only offers people who can work at the chosen facility.
+    listAssigneesForFacility(db, ctx.user.organizationId, null),
   ]);
 
   return (
@@ -44,7 +47,7 @@ export default async function NewTaskPage() {
         <TaskForm
           action={createTaskAction}
           facilities={facilities.map((f) => ({ id: f.id, name: f.name }))}
-          people={people.map((p) => ({ id: p.id, name: p.name }))}
+          people={people}
         />
       </Card>
     </div>

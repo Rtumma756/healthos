@@ -9,6 +9,9 @@ import type { SessionContext } from "../auth";
 import { hasPermission, PermissionDeniedError } from "../permissions";
 import { requireFacilityAccess, requireOrgAccess } from "../access";
 import { writeAuditEvent } from "../audit";
+import { requireAssigneeInScope } from "./assignees";
+import { createNotification, notifyManagers } from "./notifications";
+import { autoAdvanceForTask } from "./workflows";
 
 type Db = PrismaClient;
 
@@ -33,6 +36,10 @@ export async function createTask(
     dueAt?: Date | null;
     assigneeId?: string;
     originShift?: string;
+    // Phase 2: link the task to its source — a document, a workflow,
+    // an inbox communication item. Shown on the task detail page.
+    relatedEntityType?: string;
+    relatedEntityId?: string;
   },
 ): Promise<{ id: string }> {
   need(ctx, "create");
@@ -45,8 +52,9 @@ export async function createTask(
     requireFacilityAccess(ctx, allowed.map((a) => a.facilityId), input.facilityId);
   }
   if (input.assigneeId) {
-    const assignee = await db.user.findUnique({ where: { id: input.assigneeId } });
-    if (!assignee || assignee.organizationId !== orgId) throw new Error("Assignee must be a user in this organisation.");
+    // Phase 2 (D8 fix): the assignee must have access to the task's
+    // facility — not just be any user in the organisation.
+    await requireAssigneeInScope(db, orgId, input.assigneeId, input.facilityId ?? null);
   }
   const task = await db.$transaction(async (tx) => {
     const created = await tx.task.create({
@@ -61,6 +69,8 @@ export async function createTask(
         assigneeId: input.assigneeId || null,
         createdById: ctx.user.id,
         originShift: input.originShift || null,
+        relatedEntityType: input.relatedEntityType || null,
+        relatedEntityId: input.relatedEntityId || null,
       },
     });
     await tx.taskEvent.create({
@@ -81,6 +91,18 @@ export async function createTask(
       entityId: created.id,
       after: { title: created.title, priority: created.priority },
     });
+    // Notify the assignee (pointer only — never task details).
+    if (input.assigneeId && input.assigneeId !== ctx.user.id) {
+      await createNotification(tx, orgId, ctx.user.id, {
+        userId: input.assigneeId,
+        kind: "action",
+        text: "A task was assigned to you. Open Tasks to see it.",
+        targetScreen: `/app/tasks/${created.id}`,
+        targetEntityId: created.id,
+      });
+    }
+    // A task linked to a workflow / document may advance that workflow.
+    await autoAdvanceForTask(tx, ctx, created);
     return created;
   });
   return { id: task.id };
@@ -110,10 +132,9 @@ export async function transitionTask(
   }
   if (transition === "reassign" && !extra.assigneeId) throw new Error("Choose who to reassign this task to.");
   if (transition === "reassign") {
-    const assignee = await db.user.findUnique({ where: { id: extra.assigneeId as string } });
-    if (!assignee || assignee.organizationId !== task.organizationId) {
-      throw new Error("Assignee must be a user in this organisation.");
-    }
+    // Phase 2 (D8 fix): the new assignee must have access to the
+    // task's facility.
+    await requireAssigneeInScope(db, task.organizationId, extra.assigneeId as string, task.facilityId);
   }
 
   await db.$transaction(async (tx) => {
@@ -163,5 +184,17 @@ export async function transitionTask(
       before: { status: task.status },
       after: { status },
     });
+    if (transition === "reassign" && extra.assigneeId && extra.assigneeId !== ctx.user.id) {
+      await createNotification(tx, task.organizationId, ctx.user.id, {
+        userId: extra.assigneeId,
+        kind: "action",
+        text: "A task was assigned to you. Open Tasks to see it.",
+        targetScreen: `/app/tasks/${taskId}`,
+        targetEntityId: taskId,
+      });
+    }
+    if (transition === "escalate") {
+      await notifyManagers(tx, task.organizationId, ctx.user.id, task.facilityId, "A task was escalated. Open Tasks to see it.", `/app/tasks/${taskId}`, taskId);
+    }
   });
 }
