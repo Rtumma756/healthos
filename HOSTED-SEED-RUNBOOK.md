@@ -98,8 +98,8 @@ still run the seed (documents/workflows are still missing).
 
 ```sh
 cd ~/workspace/healthos-app
-# EXPORT the URL — a bare `DATABASE_URL='...'` line on its own does
-# NOT reach the seed (a non-exported assignment is invisible to child
+# EXPORT the URL — a bare `DATABASE_URL='...'` line on its own does NOT
+# reach the seed (a non-exported assignment is invisible to child
 # processes, and the seed then silently falls back to the local .env
 # database instead of hosted). `export` makes it visible to
 # `npm run db:seed` below. Run the export line, then the seed, in the
