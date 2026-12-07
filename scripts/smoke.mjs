@@ -166,6 +166,7 @@ try {
       if (p === "/app/facilities") check("facilities page lists Maple Grove LTC", t.includes("Maple Grove LTC"));
       if (p === "/app/audit") check("audit page shows chain verified", t.includes("Chain verified"));
       if (p === "/app/inbox") check("inbox lists seeded communication + task", t.includes("Family called about a referral") && t.includes("Review morning observation notes"));
+      if (p === "/app/inbox") check("inbox rows carry Create follow-up task + Toronto time (9:41 a.m.)", t.includes("Create follow-up task") && t.includes("9:41:00 a.m.") && !t.includes("2:41:00 p.m."));
       if (p === "/app/documents") check("documents list shows seeded referral + retention", t.includes("Referral letter — cardiology") && t.includes("Keep until"));
       if (p === "/app/documents/new") check("upload page shows storage-not-set-up state (no bucket locally)", t.includes("Document storage is not set up yet"));
       if (p === "/app/workflows") check("workflows list shows Referral intake template + running instance", t.includes("Referral intake") && t.includes("Running"));
@@ -177,6 +178,14 @@ try {
       const d = await fetchWithCookies(`${BASE}/app/documents/${SEEDED_REFERRAL_DOC_ID}`);
       const dt = await d.text();
       check("GET /app/documents/[id] 200 + extracted fields + local-engine label", d.status === 200 && dt.includes("What the system read") && dt.includes("Processed locally"));
+      check("doc detail has Create follow-up task form (D1)", dt.includes("Create follow-up task") && dt.includes('name="relatedEntityType" value="document"') && dt.includes(`name="relatedEntityId" value="${SEEDED_REFERRAL_DOC_ID}"`));
+      // Fix round: seeded vaccine-fridge task — Audit history agrees
+      // with History (task.created + task.escalated), and the task
+      // detail page links to the prefilled follow-up form.
+      const vf = await fetchWithCookies(`${BASE}/app/tasks/10000000-0000-0000-0000-000000000005`);
+      const vft = await vf.text();
+      check("vaccine-fridge task Audit history has task.created + task.escalated", vf.status === 200 && vft.includes("task.created") && vft.includes("task.escalated"));
+      check("task detail has Create follow-up task link", vft.includes("Create follow-up task"));
       const wf = await fetchWithCookies(`${BASE}/app/workflows`);
       const wft = await wf.text();
       check("workflows page links a running instance", wft.includes("/app/workflows/"));
@@ -196,6 +205,11 @@ try {
       const rn = await fetchWithCookies(`${BASE}/app/notifications`);
       const rnt = await rn.text();
       check("reception notifications list shows seeded notification", rn.status === 200 && rnt.includes("2 tasks are open at Riverside Clinic"));
+      // Fix round: Reception sees the workflow permission boundary
+      // (who can start/advance), not the controls.
+      const rw = await fetchWithCookies(`${BASE}/app/workflows`);
+      const rwt = await rw.text();
+      check("workflows list (reception) names who can start + no start button", rw.status === 200 && rwt.includes("Starting an instance needs the Facility Manager or Organization Admin role") && !rwt.includes(">Start an instance<"));
       // Back to admin for the remaining checks.
       await signIn("admin@maple-grove.demo", "healthos-demo-2026");
       await fetchWithCookies(`${BASE}/api/auth/mfa/verify`, {

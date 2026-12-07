@@ -9,6 +9,7 @@ import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { StatusPill } from "@/components/design-system";
 import { ListToolbar } from "@/components/list-toolbar";
 import { ActionForm } from "@/components/action-form";
+import { formatDateTime } from "@/lib/dates";
 import { markAllNotificationsReadAction, markNotificationReadAction } from "@/lib/actions";
 
 export const dynamic = "force-dynamic";
@@ -90,7 +91,7 @@ export default async function NotificationsPage({
                     {n.text}
                   </p>
                   <p className="mt-1 text-xs text-ink-2">
-                    {new Date(n.createdAt).toLocaleString("en-CA")} · {n.kind}
+                    {formatDateTime(n.createdAt)} · {n.kind}
                     {n.targetScreen ? (
                       <>
                         {" · "}

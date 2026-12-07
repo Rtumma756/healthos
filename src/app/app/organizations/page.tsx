@@ -10,6 +10,7 @@ import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { ListToolbar } from "@/components/list-toolbar";
 import { PersonCell } from "@/components/avatar";
+import { formatDate, formatDateTime } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
 
@@ -135,11 +136,11 @@ export default async function OrganizationPage({
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Created</dt>
-                <dd>{new Date(org.createdAt).toLocaleDateString("en-CA")}</dd>
+                <dd>{formatDate(org.createdAt)}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Last modified</dt>
-                <dd>{new Date(org.updatedAt).toLocaleString("en-CA")}</dd>
+                <dd>{formatDateTime(org.updatedAt)}</dd>
               </div>
             </dl>
           </Card>

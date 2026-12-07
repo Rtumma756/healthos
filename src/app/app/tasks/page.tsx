@@ -11,6 +11,7 @@ import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { ListToolbar } from "@/components/list-toolbar";
 import { PersonCell } from "@/components/avatar";
 import { priorityPill, taskPill } from "@/components/task-pill";
+import { formatCalendarDate } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
 
@@ -137,7 +138,7 @@ export default async function TasksPage({
                     )}
                   </td>
                   <td data-label="Due" className="py-2 pr-2">
-                    {t.dueAt ? new Date(t.dueAt).toLocaleDateString("en-CA") : "No due date"}
+                    {t.dueAt ? formatCalendarDate(t.dueAt) : "No due date"}
                   </td>
                   <td data-label="Status" className="py-2 pr-2">
                     {taskPill(t.status)}

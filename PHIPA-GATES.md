@@ -10,7 +10,7 @@ resident data enters HealthOS until all four are closed.**
 
 | Control | Where | Status |
 |---|---|---|
-| Canadian encrypted storage | Supabase Postgres, ca-central-1 (hosted wiring: HOSTED-DB-WIRING.md); local dev Postgres 16 on this machine | Built locally; hosted project still to be created |
+| Canadian encrypted storage | Supabase Postgres, ca-central-1 (hosted wiring: HOSTED-DB-WIRING.md); local dev Postgres 16 on this machine | Built locally; hosted project created Dec 6, migrated + seeded Dec 7 (Phase 1 seed; Phase 2 seed pending — HOSTED-SEED-RUNBOOK.md); storage bucket still to be created |
 | Role-based access | Capability matrix (`src/lib/permissions.ts`), server-enforced on every route + mutation; facility scoping (`src/lib/access.ts`); tenant RLS (`supabase/rls.sql`) | Built + tested |
 | Audit logs | Hash-chained append-only `audit_events`, audit-of-audit, MFA-gated export | Built + tested |
 | Session timeouts | 12-hour server sessions, MFA step-up on sensitive routes | Built + tested |

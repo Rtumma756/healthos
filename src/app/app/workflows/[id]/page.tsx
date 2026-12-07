@@ -12,6 +12,7 @@ import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { StatusPill } from "@/components/design-system";
 import { PersonCell } from "@/components/avatar";
 import { ActionForm } from "@/components/action-form";
+import { formatDateTime } from "@/lib/dates";
 import { advanceWorkflowAction, cancelWorkflowAction, completeWorkflowAction } from "@/lib/actions";
 import { getEntityAuditEvents } from "@/lib/services/audit-history";
 import { stepLabel, templateSteps } from "@/lib/services/workflows";
@@ -61,7 +62,7 @@ export default async function WorkflowDetailPage({ params }: { params: Promise<{
     <div>
       <PageHeader
         title={inst.template.name}
-        sub={`${inst.template.module === "clinic" ? "Clinic Operations" : inst.template.module === "ltc" ? "LTC Operations" : "Shared"} · started ${new Date(inst.startedAt).toLocaleString("en-CA")} by ${inst.startedBy?.name ?? "unknown"}`}
+        sub={`${inst.template.module === "clinic" ? "Clinic Operations" : inst.template.module === "ltc" ? "LTC Operations" : "Shared"} · started ${formatDateTime(inst.startedAt)} by ${inst.startedBy?.name ?? "unknown"}`}
         action={<Link href="/app/workflows" className="text-sm font-semibold text-accent">← All workflows</Link>}
       />
 
@@ -121,6 +122,13 @@ export default async function WorkflowDetailPage({ params }: { params: Promise<{
                 </details>
               </div>
             ) : null}
+            {!canUpdate && running ? (
+              <div className="mt-4 border-t border-border pt-4">
+                <p className="text-sm text-ink-2">
+                  Only a Facility Manager or Organization Admin can move this workflow to the next step.
+                </p>
+              </div>
+            ) : null}
           </Card>
 
           <Card className="p-4">
@@ -152,7 +160,7 @@ export default async function WorkflowDetailPage({ params }: { params: Promise<{
                   <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
                     <p className="font-semibold">{e.action}</p>
                     <p className="text-ink-2">
-                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {new Date(e.createdAt).toLocaleString("en-CA")}
+                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {formatDateTime(e.createdAt)}
                     </p>
                     {e.after && typeof e.after === "object" && (e.after as { step?: string }).step ? (
                       <p className="mt-0.5">Step: {(e.after as { step?: string }).step}</p>
@@ -176,12 +184,12 @@ export default async function WorkflowDetailPage({ params }: { params: Promise<{
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Started</dt>
-                <dd>{new Date(inst.startedAt).toLocaleString("en-CA")}</dd>
+                <dd>{formatDateTime(inst.startedAt)}</dd>
               </div>
               {inst.finishedAt ? (
                 <div className="flex justify-between gap-4">
                   <dt className="text-ink-2">Finished</dt>
-                  <dd>{new Date(inst.finishedAt).toLocaleString("en-CA")}</dd>
+                  <dd>{formatDateTime(inst.finishedAt)}</dd>
                 </div>
               ) : null}
               <div className="flex justify-between gap-4">

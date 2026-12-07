@@ -9,6 +9,7 @@ import { getDb } from "@/lib/db";
 import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "@/lib/access";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { PersonCell } from "@/components/avatar";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import { priorityPill, taskPill } from "@/components/task-pill";
 
 export const dynamic = "force-dynamic";
@@ -179,11 +180,11 @@ export default async function FacilityDetailPage({ params }: { params: Promise<{
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Created</dt>
-                <dd>{new Date(facility.createdAt).toLocaleDateString("en-CA")}</dd>
+                <dd>{formatDate(facility.createdAt)}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Last modified</dt>
-                <dd>{new Date(facility.updatedAt).toLocaleString("en-CA")}</dd>
+                <dd>{formatDateTime(facility.updatedAt)}</dd>
               </div>
             </dl>
           </Card>

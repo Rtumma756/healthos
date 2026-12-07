@@ -13,6 +13,7 @@ import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { StatusPill } from "@/components/design-system";
 import { ListToolbar } from "@/components/list-toolbar";
 import { PersonCell } from "@/components/avatar";
+import { formatDateTime } from "@/lib/dates";
 import { auditActors, auditEntityTypes, queryAuditEvents } from "@/lib/services/audit-history";
 
 export const dynamic = "force-dynamic";
@@ -158,7 +159,7 @@ export default async function AuditPage({
             <tbody>
               {events.map((e) => (
                 <tr key={e.id} className="border-b border-border last:border-0">
-                  <td data-label="When" className="py-2 pr-2">{new Date(e.createdAt).toLocaleString("en-CA")}</td>
+                  <td data-label="When" className="py-2 pr-2">{formatDateTime(e.createdAt)}</td>
                   <td data-label="Who" className="py-2 pr-2">
                     {e.actor ? <PersonCell name={e.actor.name} /> : "System"}
                   </td>

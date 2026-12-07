@@ -185,6 +185,33 @@ async function main(): Promise<void> {
         });
       }
     }
+    // Fix round (Dec 7): the task detail page shows TWO histories —
+    // task_events ("History") and audit_events ("Audit history").
+    // The seed used to write only the first, so a seeded task showed
+    // history entries but "No audit events yet." A task created
+    // through the app writes both (services/tasks.ts), so the seed
+    // mirrors its lifecycle here with matching audit events. This is
+    // a BACKFILL, not first-creation-only: a database seeded before
+    // this fix already has the tasks (so the else branch above never
+    // runs) but no audit events for them. Each missing action is
+    // written once; re-seeds find them and write nothing.
+    for (const type of t.history) {
+      const already = await db.auditEvent.findFirst({
+        where: { organizationId: org.id, entityType: "Task", entityId: t.id, action: `task.${type}` },
+        select: { id: true },
+      });
+      if (!already) {
+        await writeAuditEvent(db, {
+          organizationId: org.id,
+          facilityId: facilityByName[t.facility].id,
+          actorId: users["admin@maple-grove.demo"].id,
+          action: `task.${type}`,
+          entityType: "Task",
+          entityId: t.id,
+          after: type === "created" ? { title: t.title, priority: t.priority } : { title: t.title, status: t.status },
+        });
+      }
+    }
   }
 
   // ---- Phase 2 seed: communication events (inbox), documents +
@@ -318,6 +345,10 @@ async function main(): Promise<void> {
   };
   const chain = await verifyAuditChain(db, org.id);
   const expected = { orgs: 1, facilities: 2, locations: 4, departments: 4, users: 6, roles: 6, tasks: 5, taskEvents: 10, notifications: 4, templates: 2, communications: 4, documents: 3, aiJobs: 6, workflowInstances: 1 };
+  // Tasks / task events are ">=" not "===": the seed never deletes
+  // tasks, so a user-created task (e.g. the live-UAT "UAT check Phase
+  // 2" task on hosted) survives the re-seed and adds its own rows.
+  // Everything else must match exactly — the seed owns that surface.
   const ok =
     counts.orgs === expected.orgs &&
     counts.facilities === expected.facilities &&
@@ -325,8 +356,8 @@ async function main(): Promise<void> {
     counts.departments === expected.departments &&
     counts.users === expected.users &&
     counts.roles === expected.roles &&
-    counts.tasks === expected.tasks &&
-    counts.taskEvents === expected.taskEvents &&
+    counts.tasks >= expected.tasks &&
+    counts.taskEvents >= expected.taskEvents &&
     counts.notifications === expected.notifications &&
     counts.templates === expected.templates &&
     counts.communications === expected.communications &&
@@ -334,7 +365,7 @@ async function main(): Promise<void> {
     counts.aiJobs === expected.aiJobs &&
     counts.workflowInstances === expected.workflowInstances &&
     chain.ok;
-  const line = `Seed reconciles: ${counts.orgs} org · ${counts.facilities} facilities · ${counts.locations} locations · ${counts.departments} departments · ${counts.users} users · ${counts.roles} roles (${counts.permissions} permissions) · ${counts.tasks} tasks (${counts.taskEvents} history events) · ${counts.notifications} notifications · ${counts.templates} workflow templates · ${counts.communications} communication events · ${counts.documents} documents (${counts.aiJobs} AI jobs) · ${counts.workflowInstances} workflow instances · audit chain ${chain.ok ? `OK (${chain.checked} events)` : "BROKEN"}.`;
+  const line = `Seed reconciles: ${counts.orgs} org · ${counts.facilities} facilities · ${counts.locations} locations · ${counts.departments} departments · ${counts.users} users · ${counts.roles} roles (${counts.permissions} permissions) · ${counts.tasks} tasks (${counts.taskEvents} history events) · ${counts.notifications} notifications · ${counts.templates} workflow templates · ${counts.communications} communication events · ${counts.documents} documents (${counts.aiJobs} AI jobs) · ${counts.workflowInstances} workflow ${counts.workflowInstances === 1 ? "instance" : "instances"} · audit chain ${chain.ok ? `OK (${chain.checked} events)` : "BROKEN"}.`;
   console.log(line);
   if (!ok) {
     console.error("Seed self-check FAILED — counts do not match the expected demo tenant.");

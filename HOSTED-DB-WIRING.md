@@ -1,24 +1,31 @@
 # HealthOS — Hosted Database Wiring
 
-The hosted database does NOT exist yet: creating the Supabase project
-needs a browser dashboard step, and there is no Supabase CLI or token
-in this environment. Do NOT try to create it from the CLI — there is
-no supported path. Do NOT reuse the accounting-payroll Supabase project
-and do NOT touch any OneDocket Supabase project.
+The hosted database EXISTS: Supabase project `healthos` (ref
+`nprxyqkndjjfpjcthbed`, ca-central-1), created Dec 6, 2026, migrated
+and seeded Dec 7 with the Phase 1 seed, live-verified Dec 7 ~08:26
+EST. Do NOT create a second Supabase project, do NOT reuse the
+accounting-payroll Supabase project, and do NOT touch any OneDocket
+Supabase project.
 
-## 0. The one blocked step — create the Supabase project
+Still open: the Phase 2 seed has never been applied to hosted
+(hosted still carries only the Phase 1 seed — 5 tasks, 0 documents,
+0 workflow instances). The exact steps, pre/post checks and SQL are
+in HOSTED-SEED-RUNBOOK.md. The hosted DB password is NOT on file in
+this environment — the holder supplies it via the environment only,
+never in chat, logs or a report.
+
+## 0. The project — created Dec 6 (record, not a step)
 
 In the Supabase dashboard (https://supabase.com/dashboard), signed in
-as the project owner:
+as the project owner, the project was created as:
 
 1. **New project**
    - **Name:** `healthos`
    - **Region:** `ca-central-1` (Canada Central — PHIPA discipline: Canadian storage)
    - **Plan:** Free tier
-   - Set a strong database password and store it in the password manager — it is needed once below and never again in chat.
-2. Wait for the project to finish provisioning (a few minutes).
-3. In the dashboard: **Project Settings → API** — note the Project URL and the `anon` `public` key.
-4. In the dashboard: **Project Settings → Database → Connection string → URI** — note the direct URI (port 5432, for the one-off migrate/seed below) and the **pooler** URI (port 6543, for the Vercel serverless app).
+   - A strong database password, stored in the password manager — it is needed once below and never again in chat.
+2. Project Settings → API — the Project URL and the `anon` `public` key.
+3. Project Settings → Database → Connection string → URI — the direct URI (port 5432) and the **pooler** URI (port 6543, for the Vercel serverless app).
 
 Then run steps 1–5 below, from `~/workspace/healthos-app`. Never print
 the password or the full connection string in chat, logs or a report;
@@ -57,23 +64,15 @@ live app at the database.
 ## 3. Set environment variables on the Vercel project (production)
 
 Vercel project: `healthos` (Git-linked to `Rtumma756/healthos`) —
-**NOT CREATED YET (Dec 6, 2026, ~7:10 p.m. EST):** `create_git_project`
-failed with `400 bad_request — "To link a GitHub repository, you need
-to install the GitHub integration first."` The Vercel team's GitHub
-integration is not installed (or is not scoped to the new `healthos`
-repo). This is a dashboard step: in GitHub, install/extend the Vercel
-app for `Rtumma756` to include the `healthos` repository (or, in
-Vercel: Settings → Git → install the GitHub integration), then re-run:
+**CREATED Dec 6, 2026, ~10:11 p.m. EST:** the user approved extending
+the Vercel GitHub app to the `healthos` repo, the project was created
+git-linked (project id `prj_gnz5OrzM41prXNtKpfTOWSza0Hcw`), and the
+production env vars below were set. Pushing to `main` deploys
+automatically. (The earlier `create_git_project` failure — `400
+bad_request`, GitHub integration not installed/scoped — is superseded;
+do NOT re-run it and do NOT create a plain project named `healthos`.)
 
-```
-/opt/hatch/bin/vercel call-tool --name create_git_project \
-  --arguments-json '{"repo":"Rtumma756/healthos","teamId":"team_RioNrdga3Q1JDQxnbYBPW1HM","projectName":"healthos","provider":"github","deploy":false}'
-```
-
-`deploy:false` is deliberate — no production deploy until the hosted DB
-exists (step 1–2 above). Do NOT create a plain (non-git-linked)
-project named `healthos` as a workaround: it would occupy the name and
-block the git-linked creation. Once the project exists, set, production only:
+Set on the project, production only:
 
 - `DATABASE_URL` — the **pooler** connection string (port 6543)
 - `MFA_ENCRYPTION_KEY` — a fresh random passphrase (encrypts TOTP secrets at rest)

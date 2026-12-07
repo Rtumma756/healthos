@@ -8,6 +8,7 @@
 // documents.read.
 import type { PrismaClient } from "@prisma/client";
 import type { SessionContext } from "../auth";
+import { formatCalendarDate } from "../dates";
 import { facilityIdsFor, taskScope } from "../access";
 import { hasPermission } from "../permissions";
 
@@ -27,6 +28,24 @@ export interface InboxItem {
   sourceId: string;
   sourceType: string;
   facilityId: string | null;
+  /** The document an AI-review item is about (null for other kinds). */
+  documentId?: string | null;
+}
+
+/** What a follow-up task links back to, for an inbox item. A task
+ *  links to its source task, a document to the document, a message to
+ *  the communication event, an AI-review item to its document; a
+ *  notification is a pointer with no record of its own, so it links
+ *  to nothing. Pure — unit-tested in tests/fix-round.test.ts. */
+export function relatedLinkForInboxItem(item: Pick<InboxItem, "sourceType" | "sourceId" | "documentId">): {
+  type: string;
+  id: string;
+} | null {
+  if (item.sourceType === "document") return { type: "document", id: item.sourceId };
+  if (item.sourceType === "communication") return { type: "communication", id: item.sourceId };
+  if (item.sourceType === "task") return { type: "task", id: item.sourceId };
+  if (item.sourceType === "ai-job" && item.documentId) return { type: "document", id: item.documentId };
+  return null;
 }
 
 function moduleOfFacilityKind(kind: string | null | undefined): "clinic" | "ltc" | "shared" {
@@ -106,7 +125,7 @@ export async function getInboxItems(
       kind: "task",
       module: moduleOfFacilityKind(t.module === "clinic" ? "clinic" : t.module === "ltc" ? "ltc" : t.facility?.kind),
       title: t.title,
-      summary: `Task · ${t.priority} priority${t.dueAt ? ` · due ${new Date(t.dueAt).toLocaleDateString("en-CA")}` : ""}`,
+      summary: `Task · ${t.priority} priority${t.dueAt ? ` · due ${formatCalendarDate(t.dueAt)}` : ""}`,
       facilityName: t.facility?.name ?? "Organisation",
       at: t.createdAt,
       status: t.status === "open" ? "Open" : "In progress",
@@ -147,6 +166,7 @@ export async function getInboxItems(
       sourceId: j.id,
       sourceType: "ai-job",
       facilityId: j.facilityId,
+      documentId: j.documentId,
     });
   }
   for (const n of notifications) {

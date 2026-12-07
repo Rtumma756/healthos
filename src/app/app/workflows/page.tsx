@@ -150,6 +150,11 @@ export default async function WorkflowsPage({
               })}
             </ul>
           )}
+          {!canCreate ? (
+            <p className="mt-3 text-sm text-ink-2">
+              Starting an instance needs the Facility Manager or Organization Admin role — ask them to start one.
+            </p>
+          ) : null}
         </Card>
 
         <Card className="p-4">

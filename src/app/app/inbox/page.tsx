@@ -13,6 +13,7 @@ import { ListToolbar } from "@/components/list-toolbar";
 import { canViewInbox, getInboxItems, type InboxKind, type InboxModule } from "@/lib/services/inbox";
 import { createTaskFromInboxAction } from "@/lib/actions";
 import { ActionForm } from "@/components/action-form";
+import { formatDateTime } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
 
@@ -123,7 +124,7 @@ export default async function InboxPage({
                     <span className="block text-xs">{item.module === "clinic" ? "Clinic" : item.module === "ltc" ? "LTC" : "Shared"}</span>
                   </td>
                   <td data-label="When" className="py-2 pr-2">
-                    {new Date(item.at).toLocaleString("en-CA")}
+                    {formatDateTime(item.at)}
                   </td>
                   <td data-label="Status" className="py-2 pr-2">
                     <StatusPill variant={item.status === "Needs review" ? "warning" : "neutral"}>{item.status}</StatusPill>
@@ -133,12 +134,10 @@ export default async function InboxPage({
                       <Link href={item.href} className="font-semibold text-accent">
                         Open →
                       </Link>
-                      {item.kind !== "task" && item.kind !== "notification" ? (
-                        <ActionForm action={createTaskFromInboxAction} submitLabel="Create follow-up task" pendingLabel="Creating…">
-                          <input type="hidden" name="sourceId" value={item.sourceId} />
-                          <input type="hidden" name="sourceType" value={item.sourceType} />
-                        </ActionForm>
-                      ) : null}
+                      <ActionForm action={createTaskFromInboxAction} submitLabel="Create follow-up task" pendingLabel="Creating…">
+                        <input type="hidden" name="sourceId" value={item.sourceId} />
+                        <input type="hidden" name="sourceType" value={item.sourceType} />
+                      </ActionForm>
                     </div>
                   </td>
                 </tr>

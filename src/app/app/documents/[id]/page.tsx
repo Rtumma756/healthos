@@ -14,9 +14,11 @@ import { Callout, Card, EmptyState, PageHeader } from "@/components/ui";
 import { StatusPill } from "@/components/design-system";
 import { PersonCell } from "@/components/avatar";
 import { durationLabel } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import { ActionForm } from "@/components/action-form";
-import { confirmDocumentAction, fileDocumentAction, reviewAiResultAction } from "@/lib/actions";
+import { confirmDocumentAction, createTaskAction, fileDocumentAction, reviewAiResultAction } from "@/lib/actions";
 import { getEntityAuditEvents } from "@/lib/services/audit-history";
+import { listAssigneesForFacility } from "@/lib/services/assignees";
 import { LOCAL_ENGINE } from "@/lib/ai/local-engine";
 import type { ExtractedField } from "@/lib/ai/local-engine";
 
@@ -63,6 +65,12 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
   const verifiedCount = fields.filter((f) => f.verified).length;
   const needsReview = doc.aiJobs.some((j) => j.status === "needs-review");
   const canUpdate = hasPermission(ctx.user.roles, "documents", "update");
+  const canCreateTasks = hasPermission(ctx.user.roles, "tasks", "create");
+  // Follow-up form assignees: only people with access to this
+  // document's facility (same D8 rule as the task form).
+  const followUpPeople = canCreateTasks
+    ? await listAssigneesForFacility(db, doc.organizationId, doc.facilityId)
+    : [];
   const linkedWorkflows = await db.workflowInstance.findMany({
     where: { organizationId: doc.organizationId },
     include: { template: true },
@@ -96,7 +104,7 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
     <div>
       <PageHeader
         title={doc.title}
-        sub={`${doc.facility?.name ?? "Organisation-wide"} · received ${new Date(doc.createdAt).toLocaleString("en-CA")} · uploaded by ${doc.createdBy?.name ?? "unknown"}`}
+        sub={`${doc.facility?.name ?? "Organisation-wide"} · received ${formatDateTime(doc.createdAt)} · uploaded by ${doc.createdBy?.name ?? "unknown"}`}
         action={<Link href="/app/documents" className="text-sm font-semibold text-accent">← All documents</Link>}
       />
 
@@ -110,7 +118,10 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
               {pastRetention ? <StatusPill variant="danger">Past retention — review</StatusPill> : null}
             </div>
             <p className="mt-3 text-sm text-ink-2">
-              Processed locally — no external AI provider. Engine: {LOCAL_ENGINE.modelId}. Nothing is filed until you confirm it.
+              Processed locally — no external AI provider. Engine: {LOCAL_ENGINE.modelId}.{" "}
+              {canUpdate
+                ? "Nothing is filed until you confirm it."
+                : "Nothing is filed until a Facility Manager or Organization Admin confirms it — your role can upload and read, but not verify."}
             </p>
             {output.extractionNote ? (
               <div className="mt-3"><Callout tone="warn">{output.extractionNote}</Callout></div>
@@ -222,6 +233,47 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
             </Card>
           ) : null}
 
+          {canCreateTasks ? (
+            <Card className="p-4">
+              <h2 className="text-h2">Create follow-up task</h2>
+              <p className="mt-1 text-sm text-ink-2">
+                A task linked to this document — it shows under Linked work above, and creating it moves the referral workflow on.
+              </p>
+              <div className="mt-3">
+                <ActionForm action={createTaskAction} submitLabel="Create follow-up task" pendingLabel="Creating…">
+                  <input type="hidden" name="relatedEntityType" value="document" />
+                  <input type="hidden" name="relatedEntityId" value={doc.id} />
+                  <input type="hidden" name="facilityId" value={doc.facilityId ?? ""} />
+                  <input
+                    type="hidden"
+                    name="module"
+                    value={doc.facility?.kind === "clinic" ? "clinic" : doc.facility?.kind === "ltc" ? "ltc" : "shared"}
+                  />
+                  <label htmlFor="followup-title" className="mb-1 block text-xs font-semibold text-ink-2">Title</label>
+                  <input
+                    id="followup-title"
+                    name="title"
+                    defaultValue={`Follow up: ${doc.title}`}
+                    className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+                  />
+                  <label htmlFor="followup-assignee" className="mb-1 block text-xs font-semibold text-ink-2">Assign to (optional)</label>
+                  <select id="followup-assignee" name="assigneeId" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" defaultValue="">
+                    <option value="">Needs an owner</option>
+                    {followUpPeople.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-ink-2">Only people with access to this document’s facility are listed.</p>
+                </ActionForm>
+              </div>
+            </Card>
+          ) : (
+            <Card className="p-4">
+              <h2 className="text-h2">Create follow-up task</h2>
+              <p className="mt-2 text-sm text-ink-2">Your role cannot create tasks. Ask a Facility Manager or Organization Admin to create the follow-up.</p>
+            </Card>
+          )}
+
           <Card className="p-4">
             <h2 className="text-h2">History — what happened, and who did it</h2>
             {history.length === 0 ? (
@@ -232,7 +284,7 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
                   <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
                     <p className="font-semibold">{e.action}</p>
                     <p className="text-ink-2">
-                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {new Date(e.createdAt).toLocaleString("en-CA")}
+                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {formatDateTime(e.createdAt)}
                     </p>
                   </li>
                 ))}
@@ -256,7 +308,7 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Received</dt>
-                <dd>{new Date(doc.createdAt).toLocaleString("en-CA")}</dd>
+                <dd>{formatDateTime(doc.createdAt)}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Waiting for</dt>
@@ -264,7 +316,7 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Keep until</dt>
-                <dd className="font-semibold">{doc.retentionUntil ? new Date(doc.retentionUntil).toLocaleDateString("en-CA") : "—"}</dd>
+                <dd className="font-semibold">{doc.retentionUntil ? formatDate(doc.retentionUntil) : "—"}</dd>
               </div>
               <div>
                 <dt className="text-ink-2">Source</dt>
@@ -304,7 +356,7 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Last modified</dt>
-                <dd>{new Date(doc.updatedAt).toLocaleString("en-CA")}</dd>
+                <dd>{formatDateTime(doc.updatedAt)}</dd>
               </div>
             </dl>
           </Card>

@@ -15,6 +15,7 @@ import { StatusPill } from "@/components/design-system";
 import { PersonCell } from "@/components/avatar";
 import { priorityPill, taskPill } from "@/components/task-pill";
 import { durationLabel } from "@/lib/format";
+import { formatCalendarDate, formatDateTime } from "@/lib/dates";
 import { transitionTaskAction } from "@/lib/actions";
 import { ActionForm } from "@/components/action-form";
 import { listAssigneesForFacility } from "@/lib/services/assignees";
@@ -68,8 +69,13 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
           select: { id: true, currentStep: true, status: true, template: { select: { name: true } } },
         })
       : null;
+  const linkedTask =
+    task.relatedEntityType === "task" && task.relatedEntityId
+      ? await db.task.findUnique({ where: { id: task.relatedEntityId }, select: { id: true, title: true, status: true } })
+      : null;
   const auditHistory = await getEntityAuditEvents(db, ctx, "Task", task.id);
   const canUpdate = hasPermission(ctx.user.roles, "tasks", "update");
+  const canCreateTasks = hasPermission(ctx.user.roles, "tasks", "create");
   const isAssignee = task.assigneeId === ctx.user.id;
   const isManager = ctx.user.roles.includes("Organization Admin") || ctx.user.roles.includes("Facility Manager");
   const openFor = durationLabel(task.createdAt, task.completedAt ?? new Date());
@@ -91,7 +97,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               {task.escalated && <StatusPill variant="danger">Escalated</StatusPill>}
             </div>
             {task.description ? <p className="mt-3 text-sm">{task.description}</p> : null}
-            {linkedDoc || linkedWorkflow || task.relatedEntityType === "communication" ? (
+            {linkedDoc || linkedWorkflow || linkedTask || task.relatedEntityType === "communication" ? (
               <p className="mt-3 text-sm text-ink-2">
                 From:{" "}
                 {linkedDoc ? (
@@ -102,9 +108,23 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                   <>
                     Workflow — <Link href={`/app/workflows/${linkedWorkflow.id}`} className="font-semibold text-accent">{linkedWorkflow.template.name}</Link> · step {linkedWorkflow.currentStep ?? "—"} · {linkedWorkflow.status}
                   </>
+                ) : linkedTask ? (
+                  <>
+                    Task — <Link href={`/app/tasks/${linkedTask.id}`} className="font-semibold text-accent">{linkedTask.title}</Link> · {linkedTask.status}
+                  </>
                 ) : (
                   <>Inbox message — <Link href="/app/inbox" className="font-semibold text-accent">open the inbox</Link></>
                 )}
+              </p>
+            ) : null}
+            {canCreateTasks ? (
+              <p className="mt-3 text-sm">
+                <Link
+                  href={`/app/tasks/new?relatedEntityType=task&relatedEntityId=${task.id}`}
+                  className="font-semibold text-accent"
+                >
+                  Create follow-up task →
+                </Link>
               </p>
             ) : null}
 
@@ -180,7 +200,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                   <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
                     <p className="font-semibold">{EVENT_LABEL[e.type] ?? e.type}</p>
                     <p className="text-ink-2">
-                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {new Date(e.at).toLocaleString("en-CA")}
+                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {formatDateTime(e.at)}
                     </p>
                     {e.detail ? <p className="mt-0.5">{e.detail}</p> : null}
                   </li>
@@ -202,7 +222,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                   <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
                     <p className="font-semibold">{e.action}</p>
                     <p className="text-ink-2">
-                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {new Date(e.createdAt).toLocaleString("en-CA")}
+                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {formatDateTime(e.createdAt)}
                     </p>
                   </li>
                 ))}
@@ -232,7 +252,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Created</dt>
-                <dd>{new Date(task.createdAt).toLocaleString("en-CA")}</dd>
+                <dd>{formatDateTime(task.createdAt)}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Open for</dt>
@@ -240,7 +260,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Due</dt>
-                <dd>{task.dueAt ? new Date(task.dueAt).toLocaleDateString("en-CA") : "No due date"}</dd>
+                <dd>{task.dueAt ? formatCalendarDate(task.dueAt) : "No due date"}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Priority</dt>
@@ -248,7 +268,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Last modified</dt>
-                <dd>{new Date(task.updatedAt).toLocaleString("en-CA")}</dd>
+                <dd>{formatDateTime(task.updatedAt)}</dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-ink-2">Facility</dt>
@@ -265,7 +285,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               {task.completedAt ? (
                 <div className="flex justify-between gap-4">
                   <dt className="text-ink-2">Completed</dt>
-                  <dd>{new Date(task.completedAt).toLocaleString("en-CA")}</dd>
+                  <dd>{formatDateTime(task.completedAt)}</dd>
                 </div>
               ) : null}
               {task.completedNote ? (

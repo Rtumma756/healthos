@@ -39,7 +39,7 @@ export default function UploadDocumentForm({
             on the Vercel project). Uploads are paused until then — nothing is stored anywhere else.
           </Callout>
           <p className="mt-3 text-sm text-ink-2">
-            Meanwhile, the seeded demo documents on the Documents page show the full review flow: classification, extracted fields, human
+            Once the demo documents are seeded, the Documents page shows the full review flow: classification, extracted fields, human
             verification, and filing.
           </p>
         </Card>

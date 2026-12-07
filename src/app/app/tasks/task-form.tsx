@@ -9,18 +9,28 @@ export function TaskForm({
   action,
   facilities,
   people,
+  initial,
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   facilities: { id: string; name: string }[];
   // Phase 2 (D8 fix): each person carries the facilities they can
   // work at, so the assignee list follows the chosen facility.
   people: { id: string; name: string; facilityIds: string[] }[];
+  // Follow-up prefill (from a document / task / workflow / inbox
+  // message): the new task is created linked to that record.
+  initial?: {
+    title?: string;
+    facilityId?: string;
+    relatedEntityType?: string;
+    relatedEntityId?: string;
+    relatedLabel?: string;
+  };
 }) {
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("medium");
   const [module, setModule] = useState("shared");
-  const [facilityId, setFacilityId] = useState("");
+  const [facilityId, setFacilityId] = useState(initial?.facilityId ?? "");
   const [assigneeId, setAssigneeId] = useState("");
   // Only people with access to the chosen facility (or an
   // organisation-wide task, where everyone is in scope).
@@ -30,6 +40,15 @@ export function TaskForm({
   const [dueAt, setDueAt] = useState("");
   return (
     <ActionForm action={action} submitLabel="Add task">
+      {initial?.relatedEntityType && initial?.relatedEntityId ? (
+        <>
+          <input type="hidden" name="relatedEntityType" value={initial.relatedEntityType} />
+          <input type="hidden" name="relatedEntityId" value={initial.relatedEntityId} />
+          <p className="mb-3 text-sm text-ink-2">
+            Linked to: <b>{initial.relatedLabel ?? initial.relatedEntityType}</b>
+          </p>
+        </>
+      ) : null}
       <div className="mb-3">
         <label htmlFor="task-title" className="mb-1 block text-sm font-semibold text-ink">Title</label>
         <input id="task-title" name="title" value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} placeholder="e.g. Follow up on a referral" required />

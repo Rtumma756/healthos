@@ -32,7 +32,7 @@ import {
   startWorkflow,
 } from "./services/workflows";
 import { markAllNotificationsRead, markNotificationRead } from "./services/notifications";
-import { getInboxItems } from "./services/inbox";
+import { getInboxItems, relatedLinkForInboxItem } from "./services/inbox";
 import type { SessionContext } from "./auth";
 
 async function authed(): Promise<SessionContext | ActionState> {
@@ -404,14 +404,14 @@ export async function createTaskFromInboxAction(_prev: ActionState, fd: FormData
     const items = await getInboxItems(db, ctx, { module: "all" });
     const item = items.find((i) => i.sourceId === sourceId && i.sourceType === sourceType);
     if (!item) return { ok: false, message: "That inbox item is no longer there." };
-    const relatedType = sourceType === "document" ? "document" : sourceType === "communication" ? "communication" : null;
+    const link = relatedLinkForInboxItem(item);
     await createTask(db, ctx, {
       title: `Follow up: ${item.title}`.slice(0, 200),
       description: `From the inbox (${item.kind}): ${item.summary}`.slice(0, 500),
       module: item.module === "shared" ? "shared" : item.module,
       facilityId: item.facilityId ?? undefined,
-      relatedEntityType: relatedType ?? undefined,
-      relatedEntityId: relatedType ? sourceId : undefined,
+      relatedEntityType: link?.type,
+      relatedEntityId: link?.id,
     });
   } catch (e) {
     return toActionState(e);

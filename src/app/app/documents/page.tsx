@@ -10,6 +10,7 @@ import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { StatusPill } from "@/components/design-system";
 import { ListToolbar } from "@/components/list-toolbar";
+import { formatDate } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
 
@@ -151,9 +152,9 @@ export default async function DocumentsPage({
                     </td>
                     <td data-label="Where" className="py-2 pr-2 text-ink-2">{d.facility?.name ?? "Organisation"}</td>
                     <td data-label="Type" className="py-2 pr-2">{d.classification ?? "Not classified"}</td>
-                    <td data-label="Received" className="py-2 pr-2">{new Date(d.createdAt).toLocaleDateString("en-CA")}</td>
+                    <td data-label="Received" className="py-2 pr-2">{formatDate(d.createdAt)}</td>
                     <td data-label="Keep until" className="py-2 pr-2">
-                      {d.retentionUntil ? new Date(d.retentionUntil).toLocaleDateString("en-CA") : "—"}
+                      {d.retentionUntil ? formatDate(d.retentionUntil) : "—"}
                       {pastRetention ? <span className="block text-xs font-semibold text-bad">Past retention — review</span> : null}
                     </td>
                     <td data-label="Status" className="py-2">{statusPill(d.status)}</td>
