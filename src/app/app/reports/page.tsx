@@ -14,6 +14,8 @@ import { PersonCell } from "@/components/avatar";
 import { formatCalendarDate, formatDateTime } from "@/lib/dates";
 import { clinicReportFigures } from "@/lib/services/referrals";
 import { ltcReportFigures } from "@/lib/services/observations";
+import { integrationReportFigures } from "@/lib/services/integrations";
+import { voiceReportFigures } from "@/lib/services/voice";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +51,12 @@ export default async function ReportsPage({
   const now = new Date();
   const figures = module === "clinic" ? await clinicReportFigures(db, ctx, period, now) : null;
   const ltcFigures = module === "ltc" ? await ltcReportFigures(db, ctx, period, now) : null;
+  // Shared section (Phase 5): integrations + voice figures, same
+  // period, derived on read — simulated demo data, labelled as such.
+  const canReadIntegrations = hasPermission(ctx.user.roles, "integrations", "read");
+  const canReadVoice = hasPermission(ctx.user.roles, "voice", "read");
+  const intFigures = canReadIntegrations ? await integrationReportFigures(db, ctx, period, now) : null;
+  const voiceFigures = canReadVoice ? await voiceReportFigures(db, ctx, period, now) : null;
 
   return (
     <div>
@@ -226,6 +234,31 @@ export default async function ReportsPage({
           </Card>
         </div>
       ) : null}
+
+      {(intFigures || voiceFigures) && (
+        <div className="mt-6 space-y-4">
+          <h2 className="text-h2">Integrations & Voice — simulated demo data</h2>
+          <p className="text-sm text-ink-2">
+            Figures as of {formatDateTime(now)} · {periodLabel}. Every figure counts simulated rows — no live system is connected.
+          </p>
+          <div className="grid gap-3 min-[600px]:grid-cols-2 min-[840px]:grid-cols-3">
+            {intFigures ? (
+              <>
+                <Figure label="Syncs succeeded" value={String(intFigures.succeeded)} href="/app/integrations" hint={periodLabel} />
+                <Figure label="Syncs failed now" value={String(intFigures.failedNow)} href="/app/inbox?kind=sync" hint="Failed or partial, with no successful retry" />
+                <Figure label="Duplicate records" value={String(intFigures.duplicates)} href="/app/integrations" hint={`${periodLabel} — already applied, not re-applied`} />
+                <Figure label="Outbound updates acknowledged" value={String(intFigures.outboundAcknowledged)} href="/app/integrations" hint={periodLabel} />
+              </>
+            ) : null}
+            {voiceFigures ? (
+              <>
+                <Figure label="Voice calls completed" value={String(voiceFigures.completed)} href="/app/voice?status=completed" hint={periodLabel} />
+                <Figure label="Voice drafts needing review now" value={String(voiceFigures.needingReview)} href="/app/inbox?kind=voice" hint="Right now, all time" />
+              </>
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

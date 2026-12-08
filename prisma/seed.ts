@@ -18,6 +18,11 @@ import { hashPassword } from "../src/lib/auth";
 import { writeAuditEvent, verifyAuditChain } from "../src/lib/audit";
 import { ROLE_PERMISSION_MATRIX, type RoleName } from "../src/lib/permissions";
 import { confirmDocument, processDocument, sha256Hex } from "../src/lib/services/documents";
+import { payloadHashFor } from "../src/lib/services/integrations";
+import { northviewPayloads } from "../src/lib/integrations/simulators/northview";
+import { mgcrPayloads, MGCR_SHIFT_SUMMARY_TEXT } from "../src/lib/integrations/simulators/maple-grove";
+import { VOICE_SCENARIOS } from "../src/lib/voice/scenarios";
+import { extractDraftFromTurns } from "../src/lib/voice/draft-extraction";
 import { templateSteps } from "../src/lib/services/workflows";
 import type { SessionContext } from "../src/lib/auth";
 
@@ -94,6 +99,25 @@ async function main(): Promise<void> {
     await tx.ltcObservationVersion.deleteMany({ where: { organizationId: org.id } });
     await tx.ltcObservation.deleteMany({ where: { organizationId: org.id } });
     await tx.ltcResidentReference.deleteMany({ where: { organizationId: org.id } });
+    // Phase 5: the integration + voice surface is wiped too (jobs,
+    // ledger, outbound queue, calls and their children). Seeded voice
+    // tasks are NEVER deleted (same rule as all tasks): they are
+    // upserted by stable id and re-linked to the recreated calls.
+    await tx.voiceActionLink.deleteMany({ where: { organizationId: org.id } });
+    await tx.voiceRecording.deleteMany({ where: { organizationId: org.id } });
+    await tx.voiceTranscript.deleteMany({ where: { organizationId: org.id } });
+    await tx.voiceConsent.deleteMany({ where: { organizationId: org.id } });
+    await tx.voiceExtractedData.deleteMany({ where: { organizationId: org.id } });
+    await tx.voiceCallOutcome.deleteMany({ where: { organizationId: org.id } });
+    await tx.voiceProviderEvent.deleteMany({ where: { organizationId: org.id } });
+    await tx.voiceCall.deleteMany({ where: { organizationId: org.id } });
+    await tx.voicePhoneNumber.deleteMany({ where: { organizationId: org.id } });
+    await tx.voiceAgent.deleteMany({ where: { organizationId: org.id } });
+    await tx.integrationOutboundUpdate.deleteMany({ where: { organizationId: org.id } });
+    await tx.integrationSyncRecord.deleteMany({ where: { organizationId: org.id } });
+    await tx.integrationSyncJob.deleteMany({ where: { organizationId: org.id } });
+    await tx.integrationConnection.deleteMany({ where: { organizationId: org.id } });
+    await tx.externalSystem.deleteMany({ where: { organizationId: org.id } });
     await tx.notification.deleteMany({ where: { organizationId: org.id } });
     await tx.communicationEvent.deleteMany({ where: { organizationId: org.id } });
     // Facilities are NOT wiped: a signed handover references its
@@ -485,7 +509,7 @@ async function main(): Promise<void> {
   const adminId = adminUser.id;
 
   const REFERRAL_SEEDS: {
-    ref: string; patientId: string; referralId: string; patient: string; age: number | null;
+    ref: string; patientId: string; referralId: string; patient: string; age: number | null; externalId: string;
     docId: string; referredTo: string; referring: string; reason: string; urgency: string;
     referralDate: Date; status: string; completedAt?: Date; cancelledAt?: Date; cancelReason?: string;
     instanceStep: string; instanceStatus: string;
@@ -493,7 +517,7 @@ async function main(): Promise<void> {
     followUps: { id: string; type: string; note: string; at: Date; appointment?: { id: string; specialist: string; at: Date; location: string } }[];
   }[] = [
     {
-      ref: "REF-1042", patientId: "40000000-0000-0000-0000-000000000001", referralId: "40000000-0000-0000-0000-000000000011",
+      ref: "REF-1042", externalId: "NV-P-101", patientId: "40000000-0000-0000-0000-000000000001", referralId: "40000000-0000-0000-0000-000000000011",
       patient: "Margaret Ellis", age: 78, docId: "20000000-0000-0000-0000-000000000001",
       referredTo: "Dr. R. Patel — Cardiology", referring: "Dr. A. Chen", reason: "Chest pain on exertion", urgency: "routine",
       referralDate: D("2026-12-05"), status: "open", instanceStep: "task-assigned", instanceStatus: "running",
@@ -510,7 +534,7 @@ async function main(): Promise<void> {
       ],
     },
     {
-      ref: "REF-1044", patientId: "40000000-0000-0000-0000-000000000002", referralId: "40000000-0000-0000-0000-000000000012",
+      ref: "REF-1044", externalId: "NV-P-102", patientId: "40000000-0000-0000-0000-000000000002", referralId: "40000000-0000-0000-0000-000000000012",
       patient: "Samuel Okafor", age: null, docId: "20000000-0000-0000-0000-000000000005",
       referredTo: "Dr. L. Nguyen — Orthopaedics", referring: "Dr. A. Chen", reason: "Knee pain", urgency: "routine",
       referralDate: D("2026-12-06"), status: "open", instanceStep: "task-assigned", instanceStatus: "running",
@@ -521,7 +545,7 @@ async function main(): Promise<void> {
       followUps: [],
     },
     {
-      ref: "REF-1045", patientId: "40000000-0000-0000-0000-000000000003", referralId: "40000000-0000-0000-0000-000000000013",
+      ref: "REF-1045", externalId: "NV-P-103", patientId: "40000000-0000-0000-0000-000000000003", referralId: "40000000-0000-0000-0000-000000000013",
       patient: "Harold Bennett", age: null, docId: "20000000-0000-0000-0000-000000000006",
       referredTo: "Dr. S. Wong — Neurology", referring: "Dr. A. Chen", reason: "New weakness", urgency: "urgent",
       referralDate: D("2026-11-27"), status: "open", instanceStep: "task-assigned", instanceStatus: "running",
@@ -531,7 +555,7 @@ async function main(): Promise<void> {
       followUps: [],
     },
     {
-      ref: "REF-1046", patientId: "40000000-0000-0000-0000-000000000004", referralId: "40000000-0000-0000-0000-000000000014",
+      ref: "REF-1046", externalId: "NV-P-104", patientId: "40000000-0000-0000-0000-000000000004", referralId: "40000000-0000-0000-0000-000000000014",
       patient: "Edith Marsh", age: null, docId: "20000000-0000-0000-0000-000000000007",
       referredTo: "Dr. K. Singh — Gastroenterology", referring: "Dr. A. Chen", reason: "Persistent stomach pain", urgency: "routine",
       referralDate: D("2026-11-24"), status: "completed", completedAt: daysAgo(1), instanceStep: "follow-up-done", instanceStatus: "completed",
@@ -547,7 +571,7 @@ async function main(): Promise<void> {
       ],
     },
     {
-      ref: "REF-1047", patientId: "40000000-0000-0000-0000-000000000005", referralId: "40000000-0000-0000-0000-000000000015",
+      ref: "REF-1047", externalId: "NV-P-105", patientId: "40000000-0000-0000-0000-000000000005", referralId: "40000000-0000-0000-0000-000000000015",
       patient: "George Aldis", age: null, docId: "20000000-0000-0000-0000-000000000008",
       referredTo: "Dr. M. Ferreira — Ophthalmology", referring: "Dr. A. Chen", reason: "Blurred vision", urgency: "routine",
       referralDate: D("2026-12-05"), status: "cancelled", cancelledAt: daysAgo(1), cancelReason: "Referral withdrawn by the sender",
@@ -561,10 +585,15 @@ async function main(): Promise<void> {
     const targetDate = new Date(r.referralDate.getTime() + (r.urgency === "urgent" ? 2 : 14) * 24 * 60 * 60 * 1000);
     await db.clinicPatientReference.upsert({
       where: { id: r.patientId },
-      update: { organizationId: org.id, facilityId: clinicFacility.id, displayName: r.patient, ageYears: r.age },
+      update: {
+        organizationId: org.id, facilityId: clinicFacility.id, displayName: r.patient, ageYears: r.age,
+        externalId: r.externalId,
+        provenance: { sourceSystem: "Northview EMR (simulated)", externalId: r.externalId, source: "referral-letter", documentId: r.docId } as Prisma.InputJsonValue,
+      },
       create: {
         id: r.patientId, organizationId: org.id, facilityId: clinicFacility.id, displayName: r.patient, ageYears: r.age,
-        provenance: { source: "referral-letter", documentId: r.docId } as Prisma.InputJsonValue,
+        externalId: r.externalId,
+        provenance: { sourceSystem: "Northview EMR (simulated)", externalId: r.externalId, source: "referral-letter", documentId: r.docId } as Prisma.InputJsonValue,
       },
     });
     // The workflow instance for this letter: auto-started by the
@@ -733,19 +762,23 @@ async function main(): Promise<void> {
   });
 
   const RESIDENT_SEEDS = [
-    { id: "70000000-0000-0000-0000-000000000001", displayName: "Harold Bennett", roomLabel: "Room 214", ageYears: 84, locationId: room214?.id ?? null },
-    { id: "70000000-0000-0000-0000-000000000002", displayName: "Margaret Ellis", roomLabel: "Room 108", ageYears: 78, locationId: null },
-    { id: "70000000-0000-0000-0000-000000000003", displayName: "Susan Okafor", roomLabel: "Room 312", ageYears: 81, locationId: null },
-    { id: "70000000-0000-0000-0000-000000000004", displayName: "James Whitfield", roomLabel: "Room 205", ageYears: 76, locationId: null },
+    { id: "70000000-0000-0000-0000-000000000001", displayName: "Harold Bennett", roomLabel: "Room 214", ageYears: 84, locationId: room214?.id ?? null, externalId: "MG-R-301" },
+    { id: "70000000-0000-0000-0000-000000000002", displayName: "Margaret Ellis", roomLabel: "Room 108", ageYears: 78, locationId: null, externalId: "MG-R-302" },
+    { id: "70000000-0000-0000-0000-000000000003", displayName: "Susan Okafor", roomLabel: "Room 312", ageYears: 81, locationId: null, externalId: "MG-R-303" },
+    { id: "70000000-0000-0000-0000-000000000004", displayName: "James Whitfield", roomLabel: "Room 205", ageYears: 76, locationId: null, externalId: "MG-R-304" },
   ];
   for (const r of RESIDENT_SEEDS) {
     await db.ltcResidentReference.upsert({
       where: { id: r.id },
-      update: { organizationId: org.id, facilityId: ltcFacility.id, displayName: r.displayName, roomLabel: r.roomLabel, ageYears: r.ageYears, locationId: r.locationId },
+      update: {
+        organizationId: org.id, facilityId: ltcFacility.id, displayName: r.displayName, roomLabel: r.roomLabel,
+        ageYears: r.ageYears, locationId: r.locationId, externalId: r.externalId,
+        provenance: { sourceSystem: "Maple Grove Care Records (simulated)", externalId: r.externalId, source: "seed", note: "Synthetic demo resident — design pack screen 04." } as Prisma.InputJsonValue,
+      },
       create: {
         id: r.id, organizationId: org.id, facilityId: ltcFacility.id, displayName: r.displayName, roomLabel: r.roomLabel,
-        ageYears: r.ageYears, locationId: r.locationId,
-        provenance: { source: "seed", note: "Synthetic demo resident — design pack screen 04." } as Prisma.InputJsonValue,
+        ageYears: r.ageYears, locationId: r.locationId, externalId: r.externalId,
+        provenance: { sourceSystem: "Maple Grove Care Records (simulated)", externalId: r.externalId, source: "seed", note: "Synthetic demo resident — design pack screen 04." } as Prisma.InputJsonValue,
       },
     });
   }
@@ -1144,6 +1177,537 @@ async function main(): Promise<void> {
     ],
   });
 
+// ---- Phase 5 seed: integration simulators + HealthOS Voice.
+// Synthetic only. Two simulated source systems, their connections,
+// five sync jobs (happy path / failure / retry / partial), two
+// outbound updates (one acknowledged, one awaiting approval), three
+// voice agents + numbers, and seven voice calls covering the
+// end-to-end journey, the review queue, voicemail, interruption,
+// consent refusal, and the emergency protocol. The 8th scenario in
+// the spec table (duplicate webhook delivery of call 1's events) is
+// the second provider-event row on call 1, marked `duplicate` —
+// there is deliberately no 8th call row, because a duplicate
+// delivery must never create a second call.
+// Ledger hashes come from the live simulator payloads, so a live
+// re-sync of the seeded connections reports duplicates, not new rows.
+const northviewById = new Map(northviewPayloads().map((r) => [r.externalId, r]));
+const mgcrById = new Map(mgcrPayloads().map((r) => [r.externalId, r]));
+const nvHash = (id: string) => payloadHashFor(northviewById.get(id)!.payload);
+const mgHash = (id: string) => payloadHashFor(mgcrById.get(id)!.payload);
+
+const northviewSystem = await db.externalSystem.upsert({
+  where: { organizationId_name: { organizationId: orgId, name: "Northview EMR (simulated)" } },
+  update: { kind: "emr", vendor: "Northview (simulated)" },
+  create: { id: "a0000000-0000-0000-0000-000000000001", organizationId: orgId, name: "Northview EMR (simulated)", kind: "emr", vendor: "Northview (simulated)" },
+});
+const mgcrSystem = await db.externalSystem.upsert({
+  where: { organizationId_name: { organizationId: orgId, name: "Maple Grove Care Records (simulated)" } },
+  update: { kind: "ltc", vendor: "MGCR (simulated)" },
+  create: { id: "a0000000-0000-0000-0000-000000000002", organizationId: orgId, name: "Maple Grove Care Records (simulated)", kind: "ltc", vendor: "MGCR (simulated)" },
+});
+const nvConnectionId = "a1000000-0000-0000-0000-000000000001";
+const mgcrConnectionId = "a1000000-0000-0000-0000-000000000002";
+await db.integrationConnection.upsert({
+  where: { id: nvConnectionId },
+  update: { organizationId: orgId, facilityId: clinicFacility.id, externalSystemId: northviewSystem.id, name: "Northview EMR — Riverside Clinic", status: "connected", config: {} },
+  create: { id: nvConnectionId, organizationId: orgId, facilityId: clinicFacility.id, externalSystemId: northviewSystem.id, name: "Northview EMR — Riverside Clinic", status: "connected", config: {} },
+});
+await db.integrationConnection.upsert({
+  where: { id: mgcrConnectionId },
+  update: { organizationId: orgId, facilityId: ltcFacility.id, externalSystemId: mgcrSystem.id, name: "Maple Grove Care Records — Maple Grove LTC", status: "connected", config: {} },
+  create: { id: mgcrConnectionId, organizationId: orgId, facilityId: ltcFacility.id, externalSystemId: mgcrSystem.id, name: "Maple Grove Care Records — Maple Grove LTC", status: "connected", config: {} },
+});
+
+async function ensurePhase5Audit(
+  action: string,
+  entityType: string,
+  entityId: string,
+  facilityId: string | null,
+  actorId: string,
+  after: Record<string, unknown>,
+  matchAfter?: (a: unknown) => boolean,
+): Promise<void> {
+  const existing = await db.auditEvent.findMany({
+    where: { organizationId: orgId, entityType, entityId, action },
+    select: { after: true },
+  });
+  if (matchAfter ? existing.some((e) => matchAfter(e.after)) : existing.length > 0) return;
+  await writeAuditEvent(db, {
+    organizationId: orgId,
+    facilityId,
+    actorId,
+    action,
+    entityType,
+    entityId,
+    after: after as unknown as Prisma.InputJsonValue,
+  });
+}
+
+// Priya Raman — the sixth Northview patient (no referral letter in
+// the seed, so she is created here, not in the referral section).
+await db.clinicPatientReference.upsert({
+  where: { id: "40000000-0000-0000-0000-000000000006" },
+  update: {
+    organizationId: orgId, facilityId: clinicFacility.id, displayName: "Priya Raman", ageYears: 66,
+    externalId: "NV-P-106",
+    provenance: { sourceSystem: "Northview EMR (simulated)", connectionId: nvConnectionId, externalId: "NV-P-106", payloadHash: nvHash("NV-P-106") } as Prisma.InputJsonValue,
+  },
+  create: {
+    id: "40000000-0000-0000-0000-000000000006", organizationId: orgId, facilityId: clinicFacility.id,
+    displayName: "Priya Raman", ageYears: 66, externalId: "NV-P-106",
+    provenance: { sourceSystem: "Northview EMR (simulated)", connectionId: nvConnectionId, externalId: "NV-P-106", payloadHash: nvHash("NV-P-106") } as Prisma.InputJsonValue,
+  },
+});
+
+// REF-1044's appointment (Dec 18, 2:00 p.m.) — the second
+// appointment reference in the Northview payload set.
+await db.clinicAppointmentReference.upsert({
+  where: { id: "60000000-0000-0000-0000-000000000002" },
+  update: { organizationId: orgId, referralId: "40000000-0000-0000-0000-000000000012", specialistName: "Dr. L. Nguyen — Orthopaedics", scheduledAt: new Date("2026-12-18T14:00:00-05:00"), location: "Riverside Clinic — Orthopaedics", status: "booked", createdById: receptionId },
+  create: { id: "60000000-0000-0000-0000-000000000002", organizationId: orgId, referralId: "40000000-0000-0000-0000-000000000012", specialistName: "Dr. L. Nguyen — Orthopaedics", scheduledAt: new Date("2026-12-18T14:00:00-05:00"), location: "Riverside Clinic — Orthopaedics", status: "booked", createdById: receptionId },
+});
+
+// Sync-delivered documents: created like DOC_SEEDS (version +
+// local processing), but source "integration" with sync provenance.
+// The referral letters classify and auto-start a "Referral intake"
+// instance, exactly like an uploaded letter; the shift summary lands
+// in needs-review by design (no referral keywords).
+async function createSyncDocument(docId: string, title: string, facilityId: string, externalId: string, systemName: string, connectionId: string, jobId: string, hash: string, text: string): Promise<void> {
+  const bytes = Buffer.from(text, "utf8");
+  await db.aiProcessingJob.deleteMany({ where: { organizationId: orgId, documentId: docId } });
+  await db.documentVersion.deleteMany({ where: { documentId: docId } });
+  const provenance = { sourceSystem: systemName, connectionId, syncJobId: jobId, externalId, payloadHash: hash, syncedAt: new Date().toISOString() } as Prisma.InputJsonValue;
+  await db.document.upsert({
+    where: { id: docId },
+    update: { organizationId: orgId, facilityId, title, status: "received", classification: null, source: "integration", retentionUntil: new Date(Date.now() + 2555 * 24 * 60 * 60 * 1000), externalId, provenance, createdById: adminUser.id },
+    create: { id: docId, organizationId: orgId, facilityId, title, status: "received", source: "integration", retentionUntil: new Date(Date.now() + 2555 * 24 * 60 * 60 * 1000), externalId, provenance, createdById: adminUser.id },
+  });
+  await db.documentVersion.create({
+    data: { documentId: docId, versionNo: 1, sha256: sha256Hex(bytes), byteSize: bytes.length, mimeType: "text/plain", storagePath: null, createdById: adminUser.id },
+  });
+  await db.$transaction(async (tx) => {
+    await processDocument(tx, adminCtx, docId, text, null);
+  });
+}
+
+const nvLetterText = (id: string) => (northviewById.get(id)!.payload as { text: string }).text;
+await createSyncDocument("20000000-0000-0000-0000-000000000009", "Referral letter — orthopaedics (Northview EMR, simulated)", clinicFacility.id, "NV-REF-1048", "Northview EMR (simulated)", nvConnectionId, "b1000000-0000-0000-0000-000000000001", nvHash("NV-REF-1048"), nvLetterText("NV-REF-1048"));
+await createSyncDocument("20000000-0000-0000-0000-000000000010", "Referral letter — gastroenterology (Northview EMR, simulated)", clinicFacility.id, "NV-REF-1049", "Northview EMR (simulated)", nvConnectionId, "b1000000-0000-0000-0000-000000000001", nvHash("NV-REF-1049"), nvLetterText("NV-REF-1049"));
+await createSyncDocument("20000000-0000-0000-0000-000000000011", "Referral letter — ophthalmology (Northview EMR, simulated)", clinicFacility.id, "NV-REF-1050", "Northview EMR (simulated)", nvConnectionId, "b1000000-0000-0000-0000-000000000001", nvHash("NV-REF-1050"), nvLetterText("NV-REF-1050"));
+await createSyncDocument("20000000-0000-0000-0000-000000000012", "Shift summary — Dec 7, 2026 (simulated LTC system)", ltcFacility.id, "MG-S-20261207", "Maple Grove Care Records (simulated)", mgcrConnectionId, "b1000000-0000-0000-0000-000000000002", mgHash("MG-S-20261207"), MGCR_SHIFT_SUMMARY_TEXT);
+
+async function createSyncJob(
+  jobId: string, connectionId: string, systemName: string, kind: string, status: string,
+  startedAt: Date, finishedAt: Date | null, processed: number, failed: number,
+  errorSummary: string | null, duplicateCount: number, retriedFrom?: string,
+): Promise<void> {
+  await db.integrationSyncJob.upsert({
+    where: { id: jobId },
+    update: { organizationId: orgId, connectionId, kind, status, startedAt, finishedAt, recordsProcessed: processed, recordsFailed: failed, errorSummary, provenance: { sourceSystem: systemName, connectionId, kind, payloadCount: processed, duplicateCount, ...(retriedFrom ? { retriedFrom } : {}) } as Prisma.InputJsonValue },
+    create: { id: jobId, organizationId: orgId, connectionId, kind, status, startedAt, finishedAt, recordsProcessed: processed, recordsFailed: failed, errorSummary, provenance: { sourceSystem: systemName, connectionId, kind, payloadCount: processed, duplicateCount, ...(retriedFrom ? { retriedFrom } : {}) } as Prisma.InputJsonValue },
+  });
+}
+
+async function createSyncRecord(
+  recordId: string, jobId: string, connectionId: string, entityType: string, entityId: string | null,
+  externalId: string, hash: string, outcome: string, errorDetail: string | null, syncedAt: Date,
+): Promise<void> {
+  await db.integrationSyncRecord.upsert({
+    where: { connectionId_entityType_externalId_syncJobId: { connectionId, entityType, externalId, syncJobId: jobId } },
+    update: { organizationId: orgId, entityId, payloadHash: hash, outcome, errorDetail, syncedAt },
+    create: { id: recordId, organizationId: orgId, connectionId, syncJobId: jobId, entityType, entityId, externalId, payloadHash: hash, outcome, errorDetail, syncedAt },
+  });
+}
+
+const JOB1 = "b1000000-0000-0000-0000-000000000001";
+const JOB2 = "b1000000-0000-0000-0000-000000000002";
+const JOB3 = "b1000000-0000-0000-0000-000000000003";
+const JOB4 = "b1000000-0000-0000-0000-000000000004";
+const JOB5 = "b1000000-0000-0000-0000-000000000005";
+const T = (h: number, m = 0) => new Date(`2026-12-07T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00-05:00`);
+
+// Job 1 — Northview full sync, succeeded: 12 processed · 2 duplicates
+// · 0 failed. The 2 duplicates are the two referral letters
+// re-delivered from the previous run.
+await createSyncJob(JOB1, nvConnectionId, "Northview EMR (simulated)", "full", "succeeded", T(9, 0), T(9, 1), 12, 0, null, 2);
+const JOB1_RECORDS: { id: string; entityType: string; entityId: string; externalId: string; outcome: string }[] = [
+  { id: "b2000000-0000-0000-0000-000000000001", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000001", externalId: "NV-P-101", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000002", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000002", externalId: "NV-P-102", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000003", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000003", externalId: "NV-P-103", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000004", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000004", externalId: "NV-P-104", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000005", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000005", externalId: "NV-P-105", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000006", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000006", externalId: "NV-P-106", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000007", entityType: "document", entityId: "20000000-0000-0000-0000-000000000001", externalId: "NV-REF-1042", outcome: "duplicate" },
+  { id: "b2000000-0000-0000-0000-000000000008", entityType: "document", entityId: "20000000-0000-0000-0000-000000000009", externalId: "NV-REF-1048", outcome: "duplicate" },
+  { id: "b2000000-0000-0000-0000-000000000009", entityType: "document", entityId: "20000000-0000-0000-0000-000000000010", externalId: "NV-REF-1049", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000010", entityType: "document", entityId: "20000000-0000-0000-0000-000000000011", externalId: "NV-REF-1050", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000011", entityType: "appointment-reference", entityId: "60000000-0000-0000-0000-000000000001", externalId: "NV-A-201", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000012", entityType: "appointment-reference", entityId: "60000000-0000-0000-0000-000000000002", externalId: "NV-A-202", outcome: "applied" },
+];
+for (const r of JOB1_RECORDS) {
+  await createSyncRecord(r.id, JOB1, nvConnectionId, r.entityType, r.entityId, r.externalId, nvHash(r.externalId), r.outcome, null, T(9, 1));
+}
+await ensurePhase5Audit("sync.succeeded", "IntegrationSyncJob", JOB1, clinicFacility.id, adminId, { status: "succeeded", applied: 10, updated: 0, duplicates: 2, failed: 0, processed: 12 });
+
+// Job 2 — MGCR full sync, succeeded: 6 processed · 0 duplicates · 0
+// failed (4 resident updates + 1 shift-summary document + 1
+// carried-over task reference).
+await createSyncJob(JOB2, mgcrConnectionId, "Maple Grove Care Records (simulated)", "full", "succeeded", T(9, 15), T(9, 16), 6, 0, null, 0);
+const JOB2_RECORDS: { id: string; entityType: string; entityId: string; externalId: string; outcome: string }[] = [
+  { id: "b2000000-0000-0000-0000-000000000013", entityType: "resident-reference", entityId: "70000000-0000-0000-0000-000000000001", externalId: "MG-R-301", outcome: "updated" },
+  { id: "b2000000-0000-0000-0000-000000000014", entityType: "resident-reference", entityId: "70000000-0000-0000-0000-000000000002", externalId: "MG-R-302", outcome: "updated" },
+  { id: "b2000000-0000-0000-0000-000000000015", entityType: "resident-reference", entityId: "70000000-0000-0000-0000-000000000003", externalId: "MG-R-303", outcome: "updated" },
+  { id: "b2000000-0000-0000-0000-000000000016", entityType: "resident-reference", entityId: "70000000-0000-0000-0000-000000000004", externalId: "MG-R-304", outcome: "updated" },
+  { id: "b2000000-0000-0000-0000-000000000017", entityType: "document", entityId: "20000000-0000-0000-0000-000000000012", externalId: "MG-S-20261207", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000018", entityType: "task", entityId: "10000000-0000-0000-0000-000000000021", externalId: "MG-T-401", outcome: "applied" },
+];
+for (const r of JOB2_RECORDS) {
+  await createSyncRecord(r.id, JOB2, mgcrConnectionId, r.entityType, r.entityId, r.externalId, mgHash(r.externalId), r.outcome, null, T(9, 16));
+}
+await ensurePhase5Audit("sync.succeeded", "IntegrationSyncJob", JOB2, ltcFacility.id, adminId, { status: "succeeded", applied: 2, updated: 4, duplicates: 0, failed: 0, processed: 6 });
+
+// The carried-over task from job 2 (never deleted — tasks are
+// upserted by stable id, like every seeded task).
+{
+  const tId = "10000000-0000-0000-0000-000000000021";
+  const existing = await db.task.findUnique({ where: { id: tId } });
+  const data = {
+    organizationId: orgId, facilityId: ltcFacility.id,
+    title: "Check Harold Bennett every 2 hours (carried over from Maple Grove Care Records)",
+    status: "open", priority: "urgent", module: "ltc", dueAt: D("2026-12-07"),
+    assigneeId: carestaffId, createdById: adminId, originShift: "Day 2026-12-07",
+    relatedEntityType: "sync-job", relatedEntityId: JOB2, externalId: "MG-T-401",
+  };
+  if (existing) {
+    await db.task.update({ where: { id: tId }, data });
+  } else {
+    await db.task.create({ data: { id: tId, ...data } });
+    await db.taskEvent.create({ data: { taskId: tId, organizationId: orgId, actorId: adminId, type: "created", detail: null } });
+  }
+  const already = await db.auditEvent.findFirst({ where: { organizationId: orgId, entityType: "Task", entityId: tId, action: "task.created" }, select: { id: true } });
+  if (!already) {
+    await writeAuditEvent(db, { organizationId: orgId, facilityId: ltcFacility.id, actorId: adminId, action: "task.created", entityType: "Task", entityId: tId, after: { title: data.title, priority: "urgent" } });
+  }
+}
+
+// Job 3 — Northview full sync, FAILED (F1 demo): the timeout. No
+// records were changed, so there are no ledger rows.
+await createSyncJob(JOB3, nvConnectionId, "Northview EMR (simulated)", "full", "failed", T(10, 0), T(10, 0), 0, 0, "Northview EMR (simulated) did not answer in 10 seconds — no records were changed", 0);
+await ensurePhase5Audit("sync.failed", "IntegrationSyncJob", JOB3, clinicFacility.id, adminId, { status: "failed", errorSummary: "Northview EMR (simulated) did not answer in 10 seconds — no records were changed" });
+
+// Job 4 — the retry of job 3 (F2): 8 processed · 0 failed,
+// provenance.retriedFrom = job 3. (Deviation note: the seeded retry
+// ledger shows the spec's 8 applied records; a live retry replays
+// the full 12-record page and the already-applied records come back
+// as duplicates — the service behaviour, covered by vitest.)
+await createSyncJob(JOB4, nvConnectionId, "Northview EMR (simulated)", "full", "succeeded", T(10, 5), T(10, 6), 8, 0, null, 0, JOB3);
+const JOB4_RECORDS: { id: string; entityType: string; entityId: string; externalId: string; outcome: string }[] = [
+  { id: "b2000000-0000-0000-0000-000000000019", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000001", externalId: "NV-P-101", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000020", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000002", externalId: "NV-P-102", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000021", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000003", externalId: "NV-P-103", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000022", entityType: "patient-reference", entityId: "40000000-0000-0000-0000-000000000004", externalId: "NV-P-104", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000023", entityType: "document", entityId: "20000000-0000-0000-0000-000000000010", externalId: "NV-REF-1049", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000024", entityType: "document", entityId: "20000000-0000-0000-0000-000000000011", externalId: "NV-REF-1050", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000025", entityType: "appointment-reference", entityId: "60000000-0000-0000-0000-000000000001", externalId: "NV-A-201", outcome: "applied" },
+  { id: "b2000000-0000-0000-0000-000000000026", entityType: "appointment-reference", entityId: "60000000-0000-0000-0000-000000000002", externalId: "NV-A-202", outcome: "applied" },
+];
+for (const r of JOB4_RECORDS) {
+  await createSyncRecord(r.id, JOB4, nvConnectionId, r.entityType, r.entityId, r.externalId, nvHash(r.externalId), r.outcome, null, T(10, 6));
+}
+await ensurePhase5Audit("sync.retried", "IntegrationSyncJob", JOB4, clinicFacility.id, adminId, { retriedFrom: JOB3, status: "succeeded" });
+await ensurePhase5Audit("sync.succeeded", "IntegrationSyncJob", JOB4, clinicFacility.id, adminId, { status: "succeeded", applied: 8, updated: 0, duplicates: 0, failed: 0, processed: 8 });
+
+// Job 5 — MGCR incremental sync, PARTIAL (F3 demo): 5 processed · 1
+// failed (the malformed resident payload, plain-words reason).
+await createSyncJob(JOB5, mgcrConnectionId, "Maple Grove Care Records (simulated)", "incremental", "partial", T(11, 0), T(11, 1), 5, 1, "1 of 5 records could not be applied — the rest were applied.", 1);
+await createSyncRecord("b2000000-0000-0000-0000-000000000027", JOB5, mgcrConnectionId, "resident-reference", "70000000-0000-0000-0000-000000000001", "MG-R-301", mgHash("MG-R-301"), "updated", null, T(11, 1));
+await createSyncRecord("b2000000-0000-0000-0000-000000000028", JOB5, mgcrConnectionId, "resident-reference", "70000000-0000-0000-0000-000000000002", "MG-R-302", mgHash("MG-R-302"), "updated", null, T(11, 1));
+await createSyncRecord("b2000000-0000-0000-0000-000000000029", JOB5, mgcrConnectionId, "resident-reference", "70000000-0000-0000-0000-000000000003", "MG-R-303", mgHash("MG-R-303"), "updated", null, T(11, 1));
+await createSyncRecord("b2000000-0000-0000-0000-000000000030", JOB5, mgcrConnectionId, "document", "20000000-0000-0000-0000-000000000012", "MG-S-20261207", mgHash("MG-S-20261207"), "duplicate", null, T(11, 1));
+await createSyncRecord("b2000000-0000-0000-0000-000000000031", JOB5, mgcrConnectionId, "resident-reference", "70000000-0000-0000-0000-000000000004", "MG-R-304", mgHash("MG-R-304"), "failed", "The record could not be read — it was not in the expected format. No change was made for it.", T(11, 1));
+await ensurePhase5Audit("sync.partial", "IntegrationSyncJob", JOB5, ltcFacility.id, adminId, { status: "partial", applied: 0, updated: 3, duplicates: 1, failed: 1, processed: 5 });
+
+// Outbound updates: #1 acknowledged (full chain visible), #2
+// pending approval (the approval-queue demo).
+await db.integrationOutboundUpdate.upsert({
+  where: { id: "b3000000-0000-0000-0000-000000000001" },
+  update: {
+    organizationId: orgId, facilityId: clinicFacility.id, connectionId: nvConnectionId,
+    kind: "appointment-confirmation", targetType: "appointment-reference", targetId: "60000000-0000-0000-0000-000000000001",
+    payloadSummary: { kind: "appointment-confirmation", targetType: "appointment-reference", targetId: "60000000-0000-0000-0000-000000000001", referenceNo: "REF-1042", specialist: "Dr. R. Patel — Cardiology", scheduledAt: new Date("2026-12-16T10:30:00-05:00").toISOString(), location: "Riverside Clinic — Cardiology" } as Prisma.InputJsonValue,
+    status: "acknowledged", requestedById: adminId, requestedAt: new Date("2026-12-06T15:00:00-05:00"),
+    approvedById: managerId, approvedAt: new Date("2026-12-06T15:05:00-05:00"),
+    sentAt: new Date("2026-12-06T15:05:00-05:00"), acknowledgedAt: new Date("2026-12-06T15:06:00-05:00"), simulatorAckId: "SIM-ACK-1042",
+  },
+  create: {
+    id: "b3000000-0000-0000-0000-000000000001",
+    organizationId: orgId, facilityId: clinicFacility.id, connectionId: nvConnectionId,
+    kind: "appointment-confirmation", targetType: "appointment-reference", targetId: "60000000-0000-0000-0000-000000000001",
+    payloadSummary: { kind: "appointment-confirmation", targetType: "appointment-reference", targetId: "60000000-0000-0000-0000-000000000001", referenceNo: "REF-1042", specialist: "Dr. R. Patel — Cardiology", scheduledAt: new Date("2026-12-16T10:30:00-05:00").toISOString(), location: "Riverside Clinic — Cardiology" } as Prisma.InputJsonValue,
+    status: "acknowledged", requestedById: adminId, requestedAt: new Date("2026-12-06T15:00:00-05:00"),
+    approvedById: managerId, approvedAt: new Date("2026-12-06T15:05:00-05:00"),
+    sentAt: new Date("2026-12-06T15:05:00-05:00"), acknowledgedAt: new Date("2026-12-06T15:06:00-05:00"), simulatorAckId: "SIM-ACK-1042",
+  },
+});
+await db.integrationOutboundUpdate.upsert({
+  where: { id: "b3000000-0000-0000-0000-000000000002" },
+  update: {
+    organizationId: orgId, facilityId: ltcFacility.id, connectionId: mgcrConnectionId,
+    kind: "handover-summary", targetType: "handover", targetId: "90000000-0000-0000-0000-000000000001",
+    payloadSummary: { kind: "handover-summary", targetType: "handover", targetId: "90000000-0000-0000-0000-000000000001", shiftDate: D("2026-12-06").toISOString(), outgoingShift: "day", boundaryAt: new Date("2026-12-06T19:00:00-05:00").toISOString() } as Prisma.InputJsonValue,
+    status: "pending-approval", requestedById: managerId, requestedAt: new Date("2026-12-07T08:00:00-05:00"),
+  },
+  create: {
+    id: "b3000000-0000-0000-0000-000000000002",
+    organizationId: orgId, facilityId: ltcFacility.id, connectionId: mgcrConnectionId,
+    kind: "handover-summary", targetType: "handover", targetId: "90000000-0000-0000-0000-000000000001",
+    payloadSummary: { kind: "handover-summary", targetType: "handover", targetId: "90000000-0000-0000-0000-000000000001", shiftDate: D("2026-12-06").toISOString(), outgoingShift: "day", boundaryAt: new Date("2026-12-06T19:00:00-05:00").toISOString() } as Prisma.InputJsonValue,
+    status: "pending-approval", requestedById: managerId, requestedAt: new Date("2026-12-07T08:00:00-05:00"),
+  },
+});
+await ensurePhase5Audit("sync.outbound-requested", "IntegrationOutboundUpdate", "b3000000-0000-0000-0000-000000000001", clinicFacility.id, adminId, { kind: "appointment-confirmation", targetType: "appointment-reference", targetId: "60000000-0000-0000-0000-000000000001" });
+await ensurePhase5Audit("sync.outbound-approved", "IntegrationOutboundUpdate", "b3000000-0000-0000-0000-000000000001", clinicFacility.id, managerId, { kind: "appointment-confirmation", targetType: "appointment-reference" });
+await ensurePhase5Audit("sync.outbound-sent", "IntegrationOutboundUpdate", "b3000000-0000-0000-0000-000000000001", clinicFacility.id, managerId, { kind: "appointment-confirmation", targetType: "appointment-reference", targetId: "60000000-0000-0000-0000-000000000001" });
+await ensurePhase5Audit("sync.outbound-acknowledged", "IntegrationOutboundUpdate", "b3000000-0000-0000-0000-000000000001", clinicFacility.id, managerId, { simulatorAckId: "SIM-ACK-1042" });
+await ensurePhase5Audit("sync.outbound-requested", "IntegrationOutboundUpdate", "b3000000-0000-0000-0000-000000000002", ltcFacility.id, managerId, { kind: "handover-summary", targetType: "handover", targetId: "90000000-0000-0000-0000-000000000001" });
+
+// Phase 5 notifications (pointer-only): failed job 3, partial job 5,
+// and the outbound update awaiting approval. (The shift-summary
+// needs-review notification was already written by processDocument
+// when its document was processed above; the emergency-call
+// notification is written in the voice section below.)
+await db.notification.createMany({
+  data: [
+    { organizationId: orgId, userId: managerId, kind: "warning", text: "A sync needs attention. Open Integrations to see it.", targetScreen: `/app/integrations/${nvConnectionId}`, targetEntityId: JOB3 },
+    { organizationId: orgId, userId: managerId, kind: "warning", text: "A sync needs attention. Open Integrations to see it.", targetScreen: `/app/integrations/${mgcrConnectionId}`, targetEntityId: JOB5 },
+    { organizationId: orgId, userId: adminId, kind: "action", text: "An outbound update is waiting for approval. Open Integrations to review it.", targetScreen: `/app/integrations/${mgcrConnectionId}`, targetEntityId: "b3000000-0000-0000-0000-000000000002" },
+  ],
+});
+
+// ---- Voice agents + numbers (synthetic, provider simulated) ----
+const VOICE_AGENTS: { id: string; name: string; purpose: string; facilityId: string; number: string }[] = [
+  { id: "c1000000-0000-0000-0000-000000000001", name: "Riverside Front Desk (simulated)", purpose: "clinic_inbound", facilityId: clinicFacility.id, number: "+1-416-555-0101" },
+  { id: "c1000000-0000-0000-0000-000000000002", name: "Maple Grove Care Line (simulated)", purpose: "ltc_staff", facilityId: ltcFacility.id, number: "+1-416-555-0102" },
+  { id: "c1000000-0000-0000-0000-000000000003", name: "Callback Desk (simulated)", purpose: "outbound_qualification", facilityId: clinicFacility.id, number: "+1-416-555-0103" },
+];
+for (const a of VOICE_AGENTS) {
+  await db.voiceAgent.upsert({
+    where: { id: a.id },
+    update: { organizationId: orgId, facilityId: a.facilityId, name: a.name, purpose: a.purpose, providerId: "simulated", language: "en", promptVersion: "1", disclosureScriptVersion: "1", guardrails: { clinicalBoundary: "Administrative only — never diagnose, prescribe, triage, or change clinical records." } as Prisma.InputJsonValue, status: "active" },
+    create: { id: a.id, organizationId: orgId, facilityId: a.facilityId, name: a.name, purpose: a.purpose, providerId: "simulated", language: "en", promptVersion: "1", disclosureScriptVersion: "1", guardrails: { clinicalBoundary: "Administrative only — never diagnose, prescribe, triage, or change clinical records." } as Prisma.InputJsonValue, status: "active" },
+  });
+  await db.voicePhoneNumber.upsert({
+    where: { id: `c1100000-0000-0000-0000-00000000000${a.id.slice(-1)}` },
+    update: { organizationId: orgId, facilityId: a.facilityId, providerId: "simulated", e164Number: a.number, numberType: "local", purpose: a.purpose, voiceAgentId: a.id, status: "active" },
+    create: { id: `c1100000-0000-0000-0000-00000000000${a.id.slice(-1)}`, organizationId: orgId, facilityId: a.facilityId, providerId: "simulated", e164Number: a.number, numberType: "local", purpose: a.purpose, voiceAgentId: a.id, status: "active" },
+  });
+}
+const agentIdFor = (purpose: string) => VOICE_AGENTS.find((a) => a.purpose === purpose)!.id;
+const numberIdFor = (purpose: string) => `c1100000-0000-0000-0000-00000000000${VOICE_AGENTS.find((a) => a.purpose === purpose)!.id.slice(-1)}`;
+
+// Voice tasks (never deleted — upserted by stable id, same pattern
+// as every seeded task, with history + audit backfill).
+async function upsertVoiceTask(spec: { id: string; title: string; description: string; facilityId: string; assigneeId: string | null; priority: string; module: string; dueAt: Date | null; relatedEntityId: string }): Promise<void> {
+  const existing = await db.task.findUnique({ where: { id: spec.id } });
+  const data = {
+    organizationId: orgId, facilityId: spec.facilityId, title: spec.title, description: spec.description,
+    status: "open", priority: spec.priority, module: spec.module, dueAt: spec.dueAt,
+    assigneeId: spec.assigneeId, createdById: adminId, originShift: "Day 2026-12-07",
+    relatedEntityType: "voice-call", relatedEntityId: spec.relatedEntityId,
+  };
+  if (existing) {
+    await db.task.update({ where: { id: spec.id }, data });
+  } else {
+    await db.task.create({ data: { id: spec.id, ...data } });
+    await db.taskEvent.create({ data: { taskId: spec.id, organizationId: orgId, actorId: adminId, type: "created", detail: null } });
+  }
+  const already = await db.auditEvent.findFirst({ where: { organizationId: orgId, entityType: "Task", entityId: spec.id, action: "task.created" }, select: { id: true } });
+  if (!already) {
+    await writeAuditEvent(db, { organizationId: orgId, facilityId: spec.facilityId, actorId: adminId, action: "task.created", entityType: "Task", entityId: spec.id, after: { title: spec.title, priority: spec.priority } });
+  }
+}
+
+// Seven voice calls. Drafts are extracted with the same deterministic
+// rules the live service uses, so the seeded drafts match what a
+// live run of the same scenario produces.
+const VOICE_CALL_SEEDS: {
+  id: string; scenarioId: string; providerCallId: string; startedAt: Date; durationSeconds: number;
+  status: string; disposition: string; actorId: string; reviewDecision: string | null; reviewedAt: Date | null;
+  task: { id: string; title: string; description: string; assigneeId: string | null; priority: string; dueAt: Date | null; actionType: string } | null;
+}[] = [
+  {
+    id: "c2000000-0000-0000-0000-000000000001", scenarioId: "clinic-inbound-new-patient", providerCallId: "SIM-CALL-SEED-001",
+    startedAt: T(10, 5), durationSeconds: 90, status: "completed",
+    disposition: "new patient enquiry — follow-up task created after review", actorId: adminId,
+    reviewDecision: "confirmed", reviewedAt: T(10, 20),
+    task: { id: "10000000-0000-0000-0000-000000000022", title: "Follow up — Priya Sharma (simulated) (new_patient_enquiry)", description: "Call the caller back to confirm registration and book the first appointment. Caller said: Hi, my name is Priya Sharma. I'm a new patient and I'd like to enquire about registering with the clinic.", assigneeId: receptionId, priority: "medium", dueAt: null, actionType: "create_task" },
+  },
+  {
+    id: "c2000000-0000-0000-0000-000000000002", scenarioId: "ltc-staff-message", providerCallId: "SIM-CALL-SEED-002",
+    startedAt: T(9, 15), durationSeconds: 20, status: "completed",
+    disposition: "staff voice message — draft waiting for review", actorId: carestaffId,
+    reviewDecision: null, reviewedAt: null, task: null,
+  },
+  {
+    id: "c2000000-0000-0000-0000-000000000003", scenarioId: "outbound-callback-answered", providerCallId: "SIM-CALL-SEED-003",
+    startedAt: T(10, 40), durationSeconds: 45, status: "completed",
+    disposition: "callback answered — appointment confirmed", actorId: adminId,
+    reviewDecision: "confirmed", reviewedAt: T(11, 0),
+    task: { id: "10000000-0000-0000-0000-000000000023", title: "Follow up — Margaret Ellis (simulated) (appointment_confirmation)", description: "Record the confirmation and file the appointment. Caller said: Yes, hello. December 16 at 10:30 — yes, I can make that.", assigneeId: receptionId, priority: "medium", dueAt: null, actionType: "create_task" },
+  },
+  {
+    id: "c2000000-0000-0000-0000-000000000004", scenarioId: "inbound-voicemail", providerCallId: "SIM-CALL-SEED-004",
+    startedAt: T(11, 5), durationSeconds: 15, status: "voicemail",
+    disposition: "missed call — voicemail, callback task created", actorId: adminId,
+    reviewDecision: null, reviewedAt: null,
+    task: { id: "10000000-0000-0000-0000-000000000024", title: "Call back George Aldis (simulated)", description: "Missed call — voicemail, callback task created. The call ended as voicemail (simulated).", assigneeId: receptionId, priority: "medium", dueAt: D("2026-12-08"), actionType: "schedule_callback" },
+  },
+  {
+    id: "c2000000-0000-0000-0000-000000000005", scenarioId: "inbound-interrupted", providerCallId: "SIM-CALL-SEED-005",
+    startedAt: T(11, 30), durationSeconds: 30, status: "interrupted",
+    disposition: "call dropped mid-conversation — callback task created", actorId: adminId,
+    reviewDecision: null, reviewedAt: null,
+    task: { id: "10000000-0000-0000-0000-000000000025", title: "Call back Nadia Ferreira (simulated)", description: "Call dropped mid-conversation — callback task created. The call ended as interrupted (simulated).", assigneeId: receptionId, priority: "medium", dueAt: D("2026-12-08"), actionType: "schedule_callback" },
+  },
+  {
+    id: "c2000000-0000-0000-0000-000000000006", scenarioId: "inbound-consent-refused", providerCallId: "SIM-CALL-SEED-006",
+    startedAt: T(12, 0), durationSeconds: 0, status: "transferred",
+    disposition: "consent refused — transferred to a person, no transcript retained", actorId: adminId,
+    reviewDecision: null, reviewedAt: null, task: null,
+  },
+  {
+    id: "c2000000-0000-0000-0000-000000000007", scenarioId: "inbound-emergency", providerCallId: "SIM-CALL-SEED-007",
+    startedAt: T(12, 15), durationSeconds: 45, status: "transferred",
+    disposition: "emergency phrase — warm transfer to the emergency contact", actorId: adminId,
+    reviewDecision: null, reviewedAt: null,
+    task: { id: "10000000-0000-0000-0000-000000000026", title: "Review the emergency call — Aisha Bello (simulated)", description: "The caller said \"I can't breathe\". The call was warm-transferred to the on-call supervisor. Review it now — do not wait.", assigneeId: managerId, priority: "urgent", dueAt: T(12, 15), actionType: "create_task" },
+  },
+];
+for (const spec of VOICE_CALL_SEEDS) {
+  const scenario = VOICE_SCENARIOS[spec.scenarioId];
+  const facilityId = scenario.agentPurpose === "ltc_staff" ? ltcFacility.id : clinicFacility.id;
+  const draft = scenario.retainTranscript ? extractDraftFromTurns(scenario.turns, scenario.callerName) : null;
+  await db.voiceCall.create({
+    data: {
+      id: spec.id, organizationId: orgId, facilityId,
+      providerId: "simulated", providerCallId: spec.providerCallId,
+      voiceAgentId: agentIdFor(scenario.agentPurpose), phoneNumberId: numberIdFor(scenario.agentPurpose),
+      direction: scenario.direction, callerNumber: scenario.callerNumber, callerName: scenario.callerName,
+      status: spec.status, startedAt: spec.startedAt,
+      endedAt: new Date(spec.startedAt.getTime() + spec.durationSeconds * 1000),
+      durationSeconds: spec.durationSeconds, disposition: spec.disposition,
+      transcriptionStatus: scenario.retainTranscript ? "completed" : "refused",
+      idempotencyKey: `${spec.providerCallId}:call`, simulated: true,
+    },
+  });
+  for (const [type, value] of Object.entries(scenario.consents)) {
+    await db.voiceConsent.create({
+      data: {
+        organizationId: orgId, facilityId, voiceCallId: spec.id, consentType: type, value,
+        method: "verbal", disclosureVersion: "1",
+        evidence: value === "refused" ? "Caller declined recording (scripted scenario) — offered a person instead." : "Disclosure played at the start of the call (scripted scenario).",
+        recordedBy: "simulated-agent",
+      },
+    });
+  }
+  if (scenario.retainTranscript) {
+    for (const [idx, turn] of scenario.turns.entries()) {
+      await db.voiceTranscript.create({
+        data: {
+          organizationId: orgId, facilityId, voiceCallId: spec.id, turnIndex: idx, speaker: turn.speaker,
+          text: turn.text, language: "en", confidence: turn.confidence,
+          startedAt: new Date(spec.startedAt.getTime() + idx * 15000),
+          endedAt: new Date(spec.startedAt.getTime() + (idx + 1) * 15000),
+        },
+      });
+    }
+  }
+  if (draft) {
+    for (const f of draft.fields) {
+      await db.voiceExtractedData.create({
+        data: {
+          organizationId: orgId, facilityId, voiceCallId: spec.id, fieldName: f.fieldName,
+          fieldValue: f.value, confidence: f.confidence, sourceTurnRef: f.sourceTurnRef,
+          extractionVersion: "1", modelUsed: "healthos-voice-rules-1",
+          status: spec.reviewDecision === "confirmed" ? "verified" : "extracted",
+        },
+      });
+    }
+    await db.voiceCallOutcome.create({
+      data: {
+        organizationId: orgId, facilityId, voiceCallId: spec.id, intent: draft.intent,
+        disposition: spec.disposition, summary: draft.summary as unknown as Prisma.InputJsonValue,
+        nextAction: draft.summary.actionStillNeeded,
+        reviewedById: spec.reviewDecision ? managerId : null,
+        reviewDecision: spec.reviewDecision, reviewedAt: spec.reviewedAt,
+      },
+    });
+  }
+  if (scenario.retainTranscript) {
+    await db.voiceRecording.create({
+      data: {
+        organizationId: orgId, facilityId, voiceCallId: spec.id,
+        storageReference: `simulated://tone/${spec.providerCallId}`,
+        durationSeconds: spec.durationSeconds, mimeType: "audio/x-simulated-tone",
+        retentionUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      },
+    });
+  }
+  await db.voiceProviderEvent.create({
+    data: {
+      organizationId: orgId, facilityId, providerId: "simulated",
+      providerEventId: `${spec.providerCallId}:started`, voiceCallId: spec.id, eventType: "call.started",
+      rawPayload: { providerCallId: spec.providerCallId, scenarioId: spec.scenarioId, direction: scenario.direction } as Prisma.InputJsonValue,
+      processedAt: spec.startedAt, processingStatus: "processed",
+    },
+  });
+  await ensurePhase5Audit("voice.call-started", "VoiceCall", spec.id, facilityId, spec.actorId, { scenarioId: spec.scenarioId, direction: scenario.direction, providerCallId: spec.providerCallId, simulated: true });
+  await ensurePhase5Audit("voice.consent-recorded", "VoiceCall", spec.id, facilityId, spec.actorId, { disclosureVersion: "1", consents: scenario.consents });
+  if (draft) {
+    await ensurePhase5Audit("voice.extraction-drafted", "VoiceCall", spec.id, facilityId, spec.actorId, { intent: draft.intent, intentConfidence: draft.intentConfidence, modelUsed: "healthos-voice-rules-1" });
+  }
+  if (spec.reviewDecision === "confirmed") {
+    await ensurePhase5Audit("voice.review-confirmed", "VoiceCall", spec.id, facilityId, managerId, { decision: "confirmed", taskId: spec.task!.id });
+  }
+  if (spec.scenarioId === "inbound-consent-refused") {
+    await ensurePhase5Audit("voice.transfer", "VoiceCall", spec.id, facilityId, spec.actorId, { transferType: "warm", target: "Front desk (simulated human)", reason: "consent refused" });
+  }
+  if (spec.scenarioId === "inbound-emergency") {
+    await ensurePhase5Audit("voice.emergency-detected", "VoiceCall", spec.id, facilityId, spec.actorId, { phrase: "I can't breathe", guidance: "If this is an emergency, call 911", transferType: "warm", target: "On-call supervisor (simulated emergency contact)" });
+    await ensurePhase5Audit("voice.transfer", "VoiceCall", spec.id, facilityId, spec.actorId, { transferType: "warm", target: "On-call supervisor (simulated emergency contact)", reason: "emergency phrase" });
+    await db.notification.create({
+      data: { organizationId: orgId, userId: managerId, kind: "warning", text: "An emergency call needs your review right now. Open Voice to see it.", targetScreen: `/app/voice/calls/${spec.id}`, targetEntityId: spec.id },
+    });
+  }
+  if (spec.task) {
+    await upsertVoiceTask({
+      id: spec.task.id, title: spec.task.title, description: spec.task.description,
+      facilityId, assigneeId: spec.task.assigneeId, priority: spec.task.priority,
+      module: facilityId === ltcFacility.id ? "ltc" : "clinic", dueAt: spec.task.dueAt, relatedEntityId: spec.id,
+    });
+    await db.voiceActionLink.create({
+      data: {
+        organizationId: orgId, facilityId, voiceCallId: spec.id, actionType: spec.task.actionType,
+        targetType: "task", targetId: spec.task.id, idempotencyKey: `${spec.id}:${spec.task.actionType}`, status: "done",
+      },
+    });
+  }
+}
+// Scenario 8 in the spec table — the duplicate webhook delivery of
+// call 1's events: the second delivery is stored as a `duplicate`
+// provider event (its raw payload names the original event id) and
+// is acknowledged and ignored. No second call row exists.
+await db.voiceProviderEvent.create({
+  data: {
+    organizationId: orgId, facilityId: clinicFacility.id, providerId: "simulated",
+    providerEventId: "SIM-CALL-SEED-001:started:delivery-2", voiceCallId: "c2000000-0000-0000-0000-000000000001",
+    eventType: "call.started",
+    rawPayload: { originalProviderEventId: "SIM-CALL-SEED-001:started", note: "Duplicate delivery — acknowledged and ignored." } as Prisma.InputJsonValue,
+    receivedAt: T(10, 6), processedAt: T(10, 6), processingStatus: "duplicate", error: "Duplicate delivery — acknowledged and ignored.",
+  },
+});
+await ensurePhase5Audit("voice.webhook-duplicate", "VoiceCall", "c2000000-0000-0000-0000-000000000001", clinicFacility.id, adminId, { providerEventId: "SIM-CALL-SEED-001:started", eventType: "call.started" });
+
   // Seed audit event (the load itself is audited; old ones accumulate).
   await writeAuditEvent(db, {
     organizationId: org.id,
@@ -1177,9 +1741,17 @@ async function main(): Promise<void> {
     observations: await db.ltcObservation.count({ where: { organizationId: org.id } }),
     handovers: await db.ltcShiftHandover.count({ where: { organizationId: org.id } }),
     residents: await db.ltcResidentReference.count({ where: { organizationId: org.id } }),
+    connectors: await db.integrationConnection.count({ where: { organizationId: org.id } }),
+    syncJobs: await db.integrationSyncJob.count({ where: { organizationId: org.id } }),
+    syncRecords: await db.integrationSyncRecord.count({ where: { organizationId: org.id } }),
+    outboundUpdates: await db.integrationOutboundUpdate.count({ where: { organizationId: org.id } }),
+    voiceAgents: await db.voiceAgent.count({ where: { organizationId: org.id } }),
+    voiceNumbers: await db.voicePhoneNumber.count({ where: { organizationId: org.id } }),
+    voiceCalls: await db.voiceCall.count({ where: { organizationId: org.id } }),
+    voiceActionLinks: await db.voiceActionLink.count({ where: { organizationId: org.id } }),
   };
   const chain = await verifyAuditChain(db, org.id);
-  const expected = { orgs: 1, facilities: 2, locations: 4, departments: 4, users: 7, roles: 6, tasks: 20, taskEvents: 41, notifications: 11, templates: 2, communications: 4, documents: 8, aiJobs: 16, workflowInstances: 11, referrals: 5, followUps: 5, appointments: 1, observations: 6, handovers: 3, residents: 4 };
+  const expected = { orgs: 1, facilities: 2, locations: 4, departments: 4, users: 7, roles: 6, tasks: 26, taskEvents: 47, notifications: 16, templates: 2, communications: 4, documents: 12, aiJobs: 24, workflowInstances: 14, referrals: 5, followUps: 5, appointments: 2, observations: 6, handovers: 3, residents: 4, connectors: 2, syncJobs: 5, syncRecords: 31, outboundUpdates: 2, voiceAgents: 3, voiceNumbers: 3, voiceCalls: 7, voiceActionLinks: 5 };
   // Tasks / task events are ">=" not "===": the seed never deletes
   // tasks, so a user-created task (e.g. the live-UAT "UAT check Phase
   // 2" task on hosted) survives the re-seed and adds its own rows.
@@ -1212,8 +1784,16 @@ async function main(): Promise<void> {
     counts.observations === expected.observations &&
     counts.handovers === expected.handovers &&
     counts.residents === expected.residents &&
+    counts.connectors === expected.connectors &&
+    counts.syncJobs === expected.syncJobs &&
+    counts.syncRecords === expected.syncRecords &&
+    counts.outboundUpdates === expected.outboundUpdates &&
+    counts.voiceAgents === expected.voiceAgents &&
+    counts.voiceNumbers === expected.voiceNumbers &&
+    counts.voiceCalls === expected.voiceCalls &&
+    counts.voiceActionLinks === expected.voiceActionLinks &&
     chain.ok;
-  const line = `Seed reconciles: ${counts.orgs} org · ${counts.facilities} facilities · ${counts.locations} locations · ${counts.departments} departments · ${counts.users} users · ${counts.roles} roles (${counts.permissions} permissions) · ${counts.tasks} tasks (${counts.taskEvents} history events) · ${counts.notifications} notifications · ${counts.templates} workflow templates · ${counts.communications} communication events · ${counts.documents} documents (${counts.aiJobs} AI jobs) · ${counts.workflowInstances} workflow ${counts.workflowInstances === 1 ? "instance" : "instances"} · ${counts.referrals} referrals (${counts.followUps} follow-ups, ${counts.appointments} appointment) · ${counts.observations} observations · ${counts.handovers} handovers · ${counts.residents} residents · audit chain ${chain.ok ? `OK (${chain.checked} events)` : "BROKEN"}.`;
+  const line = `Seed reconciles: ${counts.orgs} org · ${counts.facilities} facilities · ${counts.locations} locations · ${counts.departments} departments · ${counts.users} users · ${counts.roles} roles (${counts.permissions} permissions) · ${counts.tasks} tasks (${counts.taskEvents} history events) · ${counts.notifications} notifications · ${counts.templates} workflow templates · ${counts.communications} communication events · ${counts.documents} documents (${counts.aiJobs} AI jobs) · ${counts.workflowInstances} workflow ${counts.workflowInstances === 1 ? "instance" : "instances"} · ${counts.referrals} referrals (${counts.followUps} follow-ups, ${counts.appointments} appointments) · ${counts.observations} observations · ${counts.handovers} handovers · ${counts.residents} residents · ${counts.connectors} connectors · ${counts.syncJobs} sync jobs (${counts.syncRecords} sync records) · ${counts.outboundUpdates} outbound updates · ${counts.voiceAgents} voice agents · ${counts.voiceNumbers} voice numbers · ${counts.voiceCalls} voice calls (${counts.voiceActionLinks} action links) · audit chain ${chain.ok ? `OK (${chain.checked} events)` : "BROKEN"}.`;
   console.log(line);
   if (!ok) {
     console.error("Seed self-check FAILED — counts do not match the expected demo tenant.");

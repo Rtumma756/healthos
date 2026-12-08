@@ -40,6 +40,7 @@ export const RESOURCES = [
   "audit",
   "notifications",
   "integrations",
+  "voice",
 ] as const;
 
 export type Resource = (typeof RESOURCES)[number];
@@ -79,6 +80,7 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RolePermission[]> = {
     READ("audit"), EXPORT("audit"),
     READ("notifications"), UPDATE("notifications"),
     READ("integrations"), CREATE("integrations"), UPDATE("integrations"),
+    READ("voice"), CREATE("voice"), UPDATE("voice"), APPROVE("voice"),
   ],
   "Facility Manager": [
     READ("organizations"),
@@ -95,7 +97,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RolePermission[]> = {
     READ("handovers", "facility"), CREATE("handovers", "facility"), APPROVE("handovers", "facility"),
     READ("audit"),
     READ("notifications"), UPDATE("notifications"),
-    READ("integrations"),
+    READ("integrations"), UPDATE("integrations", "facility"),
+    READ("voice", "facility"), CREATE("voice", "facility"), APPROVE("voice", "facility"),
   ],
   Clinician: [
     READ("organizations"),
@@ -110,6 +113,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RolePermission[]> = {
     READ("observations", "facility"), CREATE("observations", "facility"),
     READ("handovers", "facility"), APPROVE("handovers", "facility"),
     READ("notifications"), UPDATE("notifications"),
+    READ("integrations", "facility"),
+    READ("voice", "facility"), CREATE("voice", "facility"),
   ],
   "Care Staff": [
     READ("organizations"),
@@ -123,6 +128,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RolePermission[]> = {
     READ("observations", "facility"), CREATE("observations", "facility"),
     READ("handovers", "facility"), APPROVE("handovers", "facility"),
     READ("notifications"), UPDATE("notifications"),
+    READ("integrations", "facility"),
+    READ("voice", "facility"), CREATE("voice", "facility"),
   ],
   Reception: [
     READ("organizations"),
@@ -136,6 +143,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RolePermission[]> = {
     READ("observations", "facility"),
     READ("handovers", "facility"),
     READ("notifications"), UPDATE("notifications"),
+    READ("integrations", "facility"),
+    READ("voice", "facility"),
   ],
   Auditor: [
     READ("organizations"),
@@ -154,6 +163,7 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleName, RolePermission[]> = {
     EXPORT("audit"),
     READ("notifications"),
     READ("integrations"),
+    READ("voice"),
   ],
 };
 

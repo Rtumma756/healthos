@@ -125,14 +125,21 @@ export default async function DashboardPage() {
                 <p className="font-semibold">Clinic Operations</p>
                 <p className="text-ink-2">Referrals, documents and clinic follow-up.</p>
               </div>
-              <StatusPill variant="neutral">Phase 3 — not built yet</StatusPill>
+              <StatusPill variant="success">Live</StatusPill>
             </li>
             <li className="flex items-start justify-between gap-2">
               <div>
                 <p className="font-semibold">LTC Operations</p>
                 <p className="text-ink-2">Observations, handovers and care tasks.</p>
               </div>
-              <StatusPill variant="neutral">Phase 4 — not built yet</StatusPill>
+              <StatusPill variant="success">Live</StatusPill>
+            </li>
+            <li className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-semibold">Integrations & Voice</p>
+                <p className="text-ink-2">Simulated systems and simulated calls — demo data only.</p>
+              </div>
+              <StatusPill variant="success">Live</StatusPill>
             </li>
             <li className="flex items-start justify-between gap-2">
               <div>

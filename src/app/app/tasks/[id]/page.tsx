@@ -80,6 +80,20 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
           select: { id: true, status: true, residentReference: { select: { displayName: true, roomLabel: true } } },
         })
       : null;
+  const linkedSyncJob =
+    task.relatedEntityType === "sync-job" && task.relatedEntityId
+      ? await db.integrationSyncJob.findUnique({
+          where: { id: task.relatedEntityId },
+          select: { id: true, status: true, kind: true, connectionId: true },
+        })
+      : null;
+  const linkedVoiceCall =
+    task.relatedEntityType === "voice-call" && task.relatedEntityId
+      ? await db.voiceCall.findUnique({
+          where: { id: task.relatedEntityId },
+          select: { id: true, status: true, callerName: true },
+        })
+      : null;
   const acceptedEvent = events.find((e) => e.type === "accepted");
   const auditHistory = await getEntityAuditEvents(db, ctx, "Task", task.id);
   const canUpdate = hasPermission(ctx.user.roles, "tasks", "update");
@@ -105,7 +119,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               {task.escalated && <StatusPill variant="danger">Escalated</StatusPill>}
             </div>
             {task.description ? <p className="mt-3 text-sm">{task.description}</p> : null}
-            {linkedDoc || linkedWorkflow || linkedTask || linkedObservation || task.relatedEntityType === "communication" ? (
+            {linkedDoc || linkedWorkflow || linkedTask || linkedObservation || linkedSyncJob || linkedVoiceCall || task.relatedEntityType === "communication" ? (
               <p className="mt-3 text-sm text-ink-2">
                 From:{" "}
                 {linkedDoc ? (
@@ -123,6 +137,14 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                 ) : linkedTask ? (
                   <>
                     Task — <Link href={`/app/tasks/${linkedTask.id}`} className="font-semibold text-accent">{linkedTask.title}</Link> · {linkedTask.status}
+                  </>
+                ) : linkedSyncJob ? (
+                  <>
+                    Sync job — <Link href={`/app/integrations/${linkedSyncJob.connectionId}/jobs/${linkedSyncJob.id}`} className="font-semibold text-accent">{linkedSyncJob.kind} sync</Link> · {linkedSyncJob.status}
+                  </>
+                ) : linkedVoiceCall ? (
+                  <>
+                    Voice call — <Link href={`/app/voice/calls/${linkedVoiceCall.id}`} className="font-semibold text-accent">{linkedVoiceCall.callerName ?? "Simulated call"}</Link> · {linkedVoiceCall.status}
                   </>
                 ) : (
                   <>Inbox message — <Link href="/app/inbox" className="font-semibold text-accent">open the inbox</Link></>

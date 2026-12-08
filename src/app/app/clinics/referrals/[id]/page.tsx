@@ -21,6 +21,7 @@ import {
   completeReferralAction,
   recordFollowUpAction,
   reopenReferralAction,
+  requestOutboundUpdateAction,
   updateReferralAction,
 } from "@/lib/actions";
 import { transitionTaskAction } from "@/lib/actions";
@@ -48,6 +49,14 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
   }
   if (!detail) notFound();
   const { referral, patient, tasks, taskEvents, followUps, appointments, workflow, tasksTotal, tasksDone, openTasks, sla, canManage, canRecordFollowUp } = detail;
+  // Phase 5: the Northview connection at this facility, for sending
+  // a booked appointment to the simulated EMR (approval happens on
+  // the connector detail page — this only drafts the update).
+  const northviewConnection = await db.integrationConnection.findFirst({
+    where: { organizationId: ctx.user.organizationId, facilityId: referral.facilityId, externalSystem: { name: "Northview EMR (simulated)" } },
+    select: { id: true },
+  });
+  const canSendOutbound = hasPermission(ctx.user.roles, "integrations", "update") && !!northviewConnection;
   const doc = await db.document.findUnique({
     where: { id: referral.documentId },
     include: { aiJobs: { include: { results: true } } },
@@ -200,10 +209,20 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
                   {appointments.map((a) => (
                     <li key={a.id}>
                       {a.specialistName} · {formatDateTime(a.scheduledAt)}{a.location ? ` · ${a.location}` : ""} · {a.status}
+                      {canSendOutbound && northviewConnection ? (
+                        <span className="ml-2 inline-block align-middle">
+                          <ActionForm action={requestOutboundUpdateAction} submitLabel="Send to Northview EMR (simulated)" pendingLabel="Drafting…">
+                            <input type="hidden" name="connectionId" value={northviewConnection.id} />
+                            <input type="hidden" name="kind" value="appointment-confirmation" />
+                            <input type="hidden" name="targetType" value="appointment-reference" />
+                            <input type="hidden" name="targetId" value={a.id} />
+                          </ActionForm>
+                        </span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
-                <p className="mt-1 text-xs text-ink-2">A record of a booked slot as reported by the specialist’s office or the family — HealthOS does not book into any scheduling system.</p>
+                <p className="mt-1 text-xs text-ink-2">A record of a booked slot as reported by the specialist’s office or the family — HealthOS does not book into any scheduling system. Sending drafts an outbound update for approval; nothing is sent until a Facility Manager or Organization Admin approves it.</p>
               </div>
             ) : null}
             {followUps.length === 0 ? (

@@ -13,7 +13,7 @@ function runSeed(): string {
 describe("demo tenant seeder", () => {
   it("reconciles on consecutive runs", { timeout: 120000 }, () => {
     const first = runSeed();
-    expect(first).toMatch(/Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 7 users · 6 roles \(151 permissions\) · 20 tasks \(41 history events\) · 11 notifications · 2 workflow templates · 4 communication events · 8 documents \(16 AI jobs\) · 11 workflow instances · 5 referrals \(5 follow-ups, 1 appointment\) · 6 observations · 3 handovers · 4 residents · audit chain OK/);
+    expect(first).toMatch(/Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 7 users · 6 roles \(168 permissions\) · 26 tasks \(47 history events\) · 16 notifications · 2 workflow templates · 4 communication events · 12 documents \(24 AI jobs\) · 14 workflow instances · 5 referrals \(5 follow-ups, 2 appointments\) · 6 observations · 3 handovers · 4 residents · 2 connectors · 5 sync jobs \(31 sync records\) · 2 outbound updates · 3 voice agents · 3 voice numbers · 7 voice calls \(5 action links\) · audit chain OK/);
     const second = runSeed();
     expect(second).toMatch(/Seed reconciles:/);
     expect(second).toMatch(/audit chain OK/);
@@ -216,6 +216,80 @@ describe("demo tenant seeder", () => {
       });
       expect(hovEvents.map((e) => e.action)).toContain("handover.compile");
       expect(hovEvents.map((e) => e.action)).toContain("handover.sign-incoming");
+    } finally {
+      await db.$disconnect();
+    }
+  });
+  // Phase 5: two simulated connectors, five sync jobs (incl. the
+  // F1/F2/F3 failure + retry demos), two outbound updates, three
+  // voice agents, seven voice calls covering the review queue,
+  // consent refusal, and the emergency protocol.
+  it("seeds Phase 5 connectors, sync jobs, outbound queue, and voice calls", { timeout: 120000 }, async () => {
+    runSeed();
+    const db = new PrismaClient({ datasources: { db: { url: process.env.TEST_DATABASE_URL } } });
+    try {
+      const org = await db.organization.findFirst({ where: { name: "Maple Grove Care Group" }, select: { id: true } });
+      const connections = await db.integrationConnection.findMany({
+        where: { organizationId: org!.id },
+        include: { externalSystem: true },
+        orderBy: { name: "asc" },
+      });
+      expect(connections.map((c) => c.externalSystem.name)).toEqual([
+        "Maple Grove Care Records (simulated)",
+        "Northview EMR (simulated)",
+      ]);
+      expect(connections.every((c) => c.status === "connected")).toBe(true);
+      const jobs = await db.integrationSyncJob.findMany({
+        where: { organizationId: org!.id },
+        orderBy: { createdAt: "asc" },
+        include: { syncRecords: true },
+      });
+      expect(jobs).toHaveLength(5);
+      expect(jobs.map((j) => j.status)).toEqual(["succeeded", "succeeded", "failed", "succeeded", "partial"]);
+      expect(jobs.reduce((n, j) => n + j.syncRecords.length, 0)).toBe(31);
+      expect(jobs[2].errorSummary).toContain("did not answer in 10 seconds");
+      expect(jobs[2].syncRecords).toHaveLength(0);
+      expect((jobs[3].provenance as { retriedFrom?: string }).retriedFrom).toBe(jobs[2].id);
+      expect(jobs[4].syncRecords.filter((r) => r.outcome === "failed")).toHaveLength(1);
+      expect(jobs[4].syncRecords.find((r) => r.outcome === "failed")?.externalId).toBe("MG-R-304");
+      const outbound = await db.integrationOutboundUpdate.findMany({ where: { organizationId: org!.id }, orderBy: { createdAt: "asc" } });
+      expect(outbound).toHaveLength(2);
+      expect(outbound.map((o) => o.status)).toEqual(["acknowledged", "pending-approval"]);
+      expect(outbound[0].simulatorAckId).toBe("SIM-ACK-1042");
+      expect(outbound[1].kind).toBe("handover-summary");
+      const agents = await db.voiceAgent.findMany({ where: { organizationId: org!.id } });
+      expect(agents).toHaveLength(3);
+      expect(await db.voicePhoneNumber.count({ where: { organizationId: org!.id } })).toBe(3);
+      const calls = await db.voiceCall.findMany({
+        where: { organizationId: org!.id },
+        orderBy: { createdAt: "asc" },
+        include: { transcripts: true, extractedData: true, outcomes: true, recordings: true, actionLinks: true },
+      });
+      expect(calls).toHaveLength(7);
+      expect(calls.every((c) => c.simulated)).toBe(true);
+      // Call 2 (LTC staff message) is the unreviewed draft in the queue.
+      expect(calls[1].outcomes[0].reviewDecision).toBeNull();
+      // Call 6 (consent refused) retains nothing at all.
+      expect(calls[5].transcripts).toHaveLength(0);
+      expect(calls[5].extractedData).toHaveLength(0);
+      expect(calls[5].outcomes).toHaveLength(0);
+      expect(calls[5].recordings).toHaveLength(0);
+      // Call 7 (emergency) has the urgent supervisor task due immediately.
+      const emergencyTasks = await db.task.findMany({ where: { organizationId: org!.id, relatedEntityType: "voice-call", relatedEntityId: calls[6].id } });
+      expect(emergencyTasks).toHaveLength(1);
+      expect(emergencyTasks[0].priority).toBe("urgent");
+      expect(emergencyTasks[0].dueAt!.getTime()).toBeLessThanOrEqual(Date.now());
+      // The duplicate-webhook demo is a second provider event on call 1,
+      // not an eighth call.
+      const dupEvents = await db.voiceProviderEvent.findMany({ where: { voiceCallId: calls[0].id, processingStatus: "duplicate" } });
+      expect(dupEvents).toHaveLength(1);
+      expect(await db.voiceActionLink.count({ where: { organizationId: org!.id } })).toBe(5);
+      // Synced patient references carry externalId + provenance.
+      const margaret = await db.clinicPatientReference.findFirst({ where: { organizationId: org!.id, externalId: "NV-P-101" } });
+      expect(margaret?.displayName).toBe("Margaret Ellis");
+      expect((margaret?.provenance as { sourceSystem?: string }).sourceSystem).toBe("Northview EMR (simulated)");
+      const shiftDoc = await db.document.findFirst({ where: { organizationId: org!.id, externalId: "MG-S-20261207" }, include: { aiJobs: true } });
+      expect(shiftDoc?.aiJobs.some((j) => j.status === "needs-review")).toBe(true);
     } finally {
       await db.$disconnect();
     }

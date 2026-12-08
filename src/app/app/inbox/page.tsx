@@ -26,6 +26,8 @@ const KIND_LABEL: Record<InboxKind, string> = {
   referral: "Referral",
   observation: "Observation",
   handover: "Handover",
+  sync: "Sync",
+  voice: "Voice",
 };
 
 function kindPill(kind: InboxKind) {
@@ -33,6 +35,8 @@ function kindPill(kind: InboxKind) {
   if (kind === "document") return <StatusPill variant="info">Document</StatusPill>;
   if (kind === "referral") return <StatusPill variant="warning">Referral</StatusPill>;
   if (kind === "observation") return <StatusPill variant="warning">Observation</StatusPill>;
+  if (kind === "sync") return <StatusPill variant="danger">Sync failed</StatusPill>;
+  if (kind === "voice") return <StatusPill variant="warning">Voice review</StatusPill>;
   if (kind === "handover") return <StatusPill variant="info">Handover</StatusPill>;
   if (kind === "task") return <StatusPill variant="neutral">Task</StatusPill>;
   if (kind === "communication") return <StatusPill variant="neutral">Message</StatusPill>;
@@ -89,6 +93,8 @@ export default async function InboxPage({
               { value: "referral", label: "Referrals" },
               { value: "observation", label: "Observations" },
               { value: "handover", label: "Handovers" },
+              { value: "sync", label: "Sync" },
+              { value: "voice", label: "Voice" },
               { value: "notification", label: "Notifications" },
             ],
           },

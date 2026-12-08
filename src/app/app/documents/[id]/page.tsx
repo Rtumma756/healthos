@@ -15,6 +15,7 @@ import { StatusPill } from "@/components/design-system";
 import { PersonCell } from "@/components/avatar";
 import { durationLabel } from "@/lib/format";
 import { formatDate, formatDateTime } from "@/lib/dates";
+import { getSyncOriginForDocument } from "@/lib/services/integrations";
 import { ActionForm } from "@/components/action-form";
 import { confirmDocumentAction, createReferralAction, createTaskAction, fileDocumentAction, reviewAiResultAction } from "@/lib/actions";
 import { getEntityAuditEvents } from "@/lib/services/audit-history";
@@ -64,6 +65,9 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
   const fields = output.fields ?? [];
   const verifiedCount = fields.filter((f) => f.verified).length;
   const needsReview = doc.aiJobs.some((j) => j.status === "needs-review");
+  // Phase 5: a synced document shows where it came from — system,
+  // job, and time — with a link to the job.
+  const syncOrigin = doc.source === "integration" ? await getSyncOriginForDocument(db, doc.id) : null;
   const canUpdate = hasPermission(ctx.user.roles, "documents", "update");
   const canCreateTasks = hasPermission(ctx.user.roles, "tasks", "create");
   // Follow-up form assignees: only people with access to this
@@ -133,6 +137,15 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
                 ? "Nothing is filed until you confirm it."
                 : "Nothing is filed until a Facility Manager or Organization Admin confirms it — your role can upload and read, but not verify."}
             </p>
+            {syncOrigin ? (
+              <p className="mt-3 text-sm">
+                Received via sync — {syncOrigin.systemName} ·{" "}
+                <Link href={`/app/integrations/${syncOrigin.connectionId}/jobs/${syncOrigin.jobId}`} className="font-semibold text-accent">
+                  job {syncOrigin.jobId.slice(0, 8)}
+                </Link>{" "}
+                · {formatDateTime(syncOrigin.syncedAt)}
+              </p>
+            ) : null}
             {output.extractionNote ? (
               <div className="mt-3"><Callout tone="warn">{output.extractionNote}</Callout></div>
             ) : null}

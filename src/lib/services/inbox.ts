@@ -14,8 +14,10 @@ import { hasPermission } from "../permissions";
 import { listReferrals, slaLabel } from "./referrals";
 import { listObservations } from "./observations";
 import { listHandovers } from "./handovers";
+import { listFailedSyncJobs } from "./integrations";
+import { listVoiceCallsNeedingReview } from "./voice";
 
-export type InboxKind = "communication" | "task" | "document" | "ai-job" | "notification" | "referral" | "observation" | "handover";
+export type InboxKind = "communication" | "task" | "document" | "ai-job" | "notification" | "referral" | "observation" | "handover" | "sync" | "voice";
 export type InboxModule = "clinic" | "ltc" | "all";
 
 export interface InboxItem {
@@ -51,6 +53,8 @@ export function relatedLinkForInboxItem(item: Pick<InboxItem, "sourceType" | "so
   if (item.sourceType === "referral") return { type: "referral", id: item.sourceId };
   if (item.sourceType === "observation") return { type: "observation", id: item.sourceId };
   if (item.sourceType === "handover") return { type: "handover", id: item.sourceId };
+  if (item.sourceType === "sync-job") return { type: "sync-job", id: item.sourceId };
+  if (item.sourceType === "voice-call") return { type: "voice-call", id: item.sourceId };
   return null;
 }
 
@@ -147,6 +151,20 @@ export async function getInboxItems(
   });
   const handovers = hasPermission(ctx.user.roles, "handovers", "read")
     ? (await listHandovers(db, ctx, { status: "compiled" })).filter((h) => !h.derived && h.id)
+    : [];
+
+  // Phase 5 (9th kind): failed / partial sync jobs with no successful
+  // retry — derived from live job state, not a stored row. A job
+  // retried to success stops appearing. Successful jobs never appear.
+  const failedSyncs = hasPermission(ctx.user.roles, "integrations", "read")
+    ? await listFailedSyncJobs(db, ctx)
+    : [];
+
+  // Phase 5 (10th kind): voice calls with an unreviewed draft —
+  // the review queue. Calls with no draft (e.g. consent refused)
+  // never appear.
+  const voiceNeedingReview = hasPermission(ctx.user.roles, "voice", "read")
+    ? await listVoiceCallsNeedingReview(db, ctx)
     : [];
 
   const items: InboxItem[] = [];
@@ -281,6 +299,38 @@ export async function getInboxItems(
       sourceId: h.id!,
       sourceType: "handover",
       facilityId: h.facilityId,
+    });
+  }
+  for (const { job, applied } of failedSyncs) {
+    items.push({
+      id: `sync-${job.id}`,
+      kind: "sync",
+      module: moduleOfFacilityKind(job.connection.facility?.kind),
+      title: `Sync failed — ${job.connection.externalSystem.name}`,
+      summary: `${job.errorSummary ?? "The sync did not finish."} · ${applied} of ${job.recordsProcessed} records applied`,
+      facilityName: job.connection.facility?.name ?? "Organisation",
+      at: job.startedAt ?? job.createdAt,
+      status: "Needs action",
+      href: `/app/integrations/${job.connectionId}/jobs/${job.id}`,
+      sourceId: job.id,
+      sourceType: "sync-job",
+      facilityId: job.connection.facilityId,
+    });
+  }
+  for (const v of voiceNeedingReview) {
+    items.push({
+      id: `voice-${v.id}`,
+      kind: "voice",
+      module: moduleOfFacilityKind(v.facilityKind),
+      title: `Voice call needs review — ${v.callerName ?? v.callerNumber ?? "unknown caller"}`,
+      summary: `Simulated ${v.direction} call · ${v.agentName} · waiting for a Facility Manager or Organization Admin to review the draft`,
+      facilityName: v.facilityName,
+      at: v.startedAt,
+      status: "Needs review",
+      href: `/app/voice/calls/${v.id}`,
+      sourceId: v.id,
+      sourceType: "voice-call",
+      facilityId: v.facilityId,
     });
   }
 

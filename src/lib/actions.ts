@@ -786,3 +786,230 @@ export async function createTaskFromInboxAction(_prev: ActionState, fd: FormData
   revalidatePath("/app/inbox");
   return okState("Follow-up task created.");
 }
+
+// ---------- Phase 5 — Integrations (Track A) ----------
+
+import {
+  armSyncFailure,
+  approveOutboundUpdate,
+  rejectOutboundUpdate,
+  requestOutboundUpdate,
+  retrySyncJob,
+  runSync,
+  setConnectionEnabled,
+  testConnection,
+} from "./services/integrations";
+import {
+  recordVoiceMessage,
+  reviewVoiceDraft,
+  startSimulatedCall,
+  transferVoiceCall,
+} from "./services/voice";
+
+export async function syncNowAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const connectionId = formStr(fd, "connectionId");
+  const kind = formStr(fd, "kind") === "incremental" ? "incremental" : "full";
+  if (!connectionId) return { ok: false, message: "Choose a connection first." };
+  try {
+    const summary = await runSync(getDb(), ctx, connectionId, kind);
+    revalidatePath("/app/integrations");
+    revalidatePath(`/app/integrations/${connectionId}`);
+    if (summary.status === "succeeded") {
+      return okState(`Sync finished — ${summary.applied + summary.updated} applied · ${summary.duplicates} duplicates · ${summary.failed} failed.`);
+    }
+    return { ok: false, message: `Sync ${summary.status} — ${summary.errorSummary ?? "see the job for details."}` };
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function retrySyncJobAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const jobId = formStr(fd, "jobId");
+  if (!jobId) return { ok: false, message: "Choose a sync job first." };
+  try {
+    const summary = await retrySyncJob(getDb(), ctx, jobId);
+    revalidatePath("/app/integrations");
+    return summary.status === "succeeded"
+      ? okState(`Retry finished — ${summary.applied + summary.updated} applied · ${summary.duplicates} duplicates · ${summary.failed} failed.`)
+      : { ok: false, message: `Retry ${summary.status} — ${summary.errorSummary ?? "see the job for details."}` };
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function testConnectionAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const connectionId = formStr(fd, "connectionId");
+  if (!connectionId) return { ok: false, message: "Choose a connection first." };
+  try {
+    const result = await testConnection(getDb(), ctx, connectionId);
+    revalidatePath("/app/integrations");
+    revalidatePath(`/app/integrations/${connectionId}`);
+    return result.ok ? okState(result.message) : { ok: false, message: result.message };
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function armSyncFailureAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const connectionId = formStr(fd, "connectionId");
+  const failureKind = formStr(fd, "failureKind");
+  if (!connectionId || !["timeout", "server-error", "malformed-payload"].includes(failureKind)) {
+    return { ok: false, message: "Choose a connection and a failure kind." };
+  }
+  try {
+    await armSyncFailure(getDb(), ctx, connectionId, failureKind as "timeout" | "server-error" | "malformed-payload");
+    revalidatePath(`/app/integrations/${connectionId}`);
+    return okState(`Failure armed for the next sync only — ${failureKind}. Run “Sync now” to see it fail.`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function setConnectionEnabledAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const connectionId = formStr(fd, "connectionId");
+  const enabled = formStr(fd, "enabled") === "true";
+  if (!connectionId) return { ok: false, message: "Choose a connection first." };
+  try {
+    await setConnectionEnabled(getDb(), ctx, connectionId, enabled);
+    revalidatePath("/app/integrations");
+    revalidatePath(`/app/integrations/${connectionId}`);
+    return okState(enabled ? "Connection enabled." : "Connection disabled — its Sync now button is gone until an Organization Admin enables it again.");
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function requestOutboundUpdateAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const connectionId = formStr(fd, "connectionId");
+  const kind = formStr(fd, "kind");
+  const targetType = formStr(fd, "targetType");
+  const targetId = formStr(fd, "targetId");
+  if (!connectionId || !kind || !targetType || !targetId) return { ok: false, message: "Choose what to send first." };
+  try {
+    await requestOutboundUpdate(getDb(), ctx, { connectionId, kind, targetType, targetId });
+    revalidatePath("/app/integrations");
+    revalidatePath(`/app/integrations/${connectionId}`);
+    return okState("Update drafted — it is waiting for a Facility Manager or Organization Admin to approve it. Nothing has been sent.");
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function approveOutboundUpdateAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const updateId = formStr(fd, "updateId");
+  if (!updateId) return { ok: false, message: "Choose an update first." };
+  try {
+    const result = await approveOutboundUpdate(getDb(), ctx, updateId);
+    revalidatePath("/app/integrations");
+    return okState(`Update sent and acknowledged by the simulator (ack ${result.ackId ?? "—"}).`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function rejectOutboundUpdateAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const updateId = formStr(fd, "updateId");
+  const reason = formStr(fd, "reason");
+  if (!updateId) return { ok: false, message: "Choose an update first." };
+  if (!reason) return { ok: false, message: "Give a reason for rejecting the update." };
+  try {
+    await rejectOutboundUpdate(getDb(), ctx, updateId, reason);
+    revalidatePath("/app/integrations");
+    return okState("Update rejected — it was never sent and stays visible with your reason.");
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+// ---------- Phase 5 — Voice (Track B) ----------
+
+export async function startSimulatedCallAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const scenarioId = formStr(fd, "scenarioId");
+  const facilityId = formStr(fd, "facilityId");
+  if (!scenarioId || !facilityId) return { ok: false, message: "Choose a scenario and a facility first." };
+  try {
+    const result = await startSimulatedCall(getDb(), ctx, { scenarioId, facilityId });
+    revalidatePath("/app/voice");
+    redirect(`/app/voice/calls/${result.callId}`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function recordVoiceMessageAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const facilityId = formStr(fd, "facilityId");
+  const callerName = formStr(fd, "callerName");
+  const transcriptText = formStr(fd, "transcriptText");
+  if (!facilityId || !callerName || !transcriptText) return { ok: false, message: "Give the facility, the caller's name, and the message." };
+  try {
+    const result = await recordVoiceMessage(getDb(), ctx, { facilityId, callerName, transcriptText });
+    revalidatePath("/app/voice");
+    redirect(`/app/voice/calls/${result.callId}`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function reviewVoiceDraftAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const callId = formStr(fd, "callId");
+  const decision = formStr(fd, "decision");
+  const reason = formStr(fd, "reason");
+  if (!callId || !["confirmed", "corrected", "rejected"].includes(decision)) {
+    return { ok: false, message: "Choose a call and a review decision." };
+  }
+  try {
+    const corrections: Record<string, string> = {};
+    for (const key of ["caller_name", "reason", "preferred_time", "document_requested"]) {
+      const v = formStr(fd, `correction_${key}`);
+      if (v) corrections[key] = v;
+    }
+    const result = await reviewVoiceDraft(getDb(), ctx, callId, decision as "confirmed" | "corrected" | "rejected", {
+      reason: reason || undefined,
+      corrections: Object.keys(corrections).length ? corrections : undefined,
+    });
+    revalidatePath("/app/voice");
+    revalidatePath(`/app/voice/calls/${callId}`);
+    if (decision === "rejected") return okState("Draft rejected — nothing was created and the call is closed.");
+    return okState(result.taskId ? "Draft confirmed — one follow-up task was created." : "Draft confirmed.");
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function transferVoiceCallAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const callId = formStr(fd, "callId");
+  const type = formStr(fd, "type") === "cold" ? "cold" : "warm";
+  const target = formStr(fd, "target");
+  if (!callId || !target) return { ok: false, message: "Say who the call is transferred to." };
+  try {
+    await transferVoiceCall(getDb(), ctx, callId, { type, target });
+    revalidatePath(`/app/voice/calls/${callId}`);
+    return okState(`Call transferred (${type}) to ${target} — the briefing is on the call detail.`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}

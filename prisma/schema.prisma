@@ -54,6 +54,18 @@ model Organization {
   externalSystems          ExternalSystem[]
   connections              IntegrationConnection[]
   syncJobs                 IntegrationSyncJob[]
+  syncRecords              IntegrationSyncRecord[]
+  outboundUpdates          IntegrationOutboundUpdate[]
+  voiceAgents              VoiceAgent[]
+  voicePhoneNumbers        VoicePhoneNumber[]
+  voiceCalls               VoiceCall[]
+  voiceTranscripts         VoiceTranscript[]
+  voiceConsents            VoiceConsent[]
+  voiceExtractedData       VoiceExtractedData[]
+  voiceCallOutcomes        VoiceCallOutcome[]
+  voiceProviderEvents      VoiceProviderEvent[]
+  voiceActionLinks         VoiceActionLink[]
+  voiceRecordings          VoiceRecording[]
   documents                Document[]
   aiJobs                   AiProcessingJob[]
   workflowTemplates        WorkflowTemplate[]
@@ -103,6 +115,17 @@ model Facility {
   residentReferences  LtcResidentReference[]
   observations        LtcObservation[]
   handovers           LtcShiftHandover[]
+  outboundUpdates     IntegrationOutboundUpdate[]
+  voiceAgents         VoiceAgent[]
+  voicePhoneNumbers   VoicePhoneNumber[]
+  voiceCalls          VoiceCall[]
+  voiceTranscripts    VoiceTranscript[]
+  voiceConsents       VoiceConsent[]
+  voiceExtractedData  VoiceExtractedData[]
+  voiceCallOutcomes   VoiceCallOutcome[]
+  voiceProviderEvents VoiceProviderEvent[]
+  voiceActionLinks    VoiceActionLink[]
+  voiceRecordings     VoiceRecording[]
 
   @@unique([organizationId, name])
   @@index([organizationId])
@@ -187,6 +210,10 @@ model User {
   handoversOutgoingSigned   LtcShiftHandover[]           @relation("HandoverOutgoingSigner")
   handoversIncomingSigned   LtcShiftHandover[]           @relation("HandoverIncomingSigner")
   handoverAcknowledgements  LtcHandoverAcknowledgement[] @relation("HandoverAcknowledger")
+  requestedOutboundUpdates  IntegrationOutboundUpdate[]  @relation("OutboundRequester")
+  approvedOutboundUpdates   IntegrationOutboundUpdate[]  @relation("OutboundApprover")
+  voiceOutcomesReviewed     VoiceCallOutcome[]           @relation("VoiceOutcomeReviewer")
+  voiceOutcomesOwned        VoiceCallOutcome[]           @relation("VoiceOutcomeOwner")
 
   @@index([organizationId])
   @@map("users")
@@ -326,6 +353,8 @@ model IntegrationConnection {
   updatedAt        DateTime       @updatedAt
 
   syncJobs IntegrationSyncJob[]
+  syncRecords IntegrationSyncRecord[]
+  outboundUpdates IntegrationOutboundUpdate[]
 
   @@index([organizationId])
   @@map("integration_connections")
@@ -347,9 +376,323 @@ model IntegrationSyncJob {
   provenance       Json? // source system, sync job id, timestamp, duplicate flags
   createdAt        DateTime              @default(now())
 
+  syncRecords IntegrationSyncRecord[]
+
   @@index([organizationId])
   @@index([connectionId])
   @@map("integration_sync_jobs")
+}
+
+// ---------- Phase 5 Track A — sync ledger + authorized outbound ----------
+// IntegrationSyncRecord is the per-record proof of what a sync did:
+// applied / updated / duplicate / failed, with the payload hash that
+// duplicate detection compares. One row per record touched by a job.
+// IntegrationOutboundUpdate is the approval queue: nothing leaves
+// HealthOS except through an approved row here (spec §2.6).
+
+model IntegrationSyncRecord {
+  id             String                @id @default(uuid()) @db.Uuid
+  organizationId String                @db.Uuid
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  connectionId   String                @db.Uuid
+  connection     IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  syncJobId      String                @db.Uuid
+  syncJob        IntegrationSyncJob    @relation(fields: [syncJobId], references: [id], onDelete: Cascade)
+  entityType     String // patient-reference | resident-reference | document | appointment-reference | handover-summary | task
+  entityId       String?               @db.Uuid
+  externalId     String
+  payloadHash    String // sha256 of the canonical payload JSON
+  outcome        String // applied | updated | duplicate | failed | skipped
+  errorDetail    String?
+  syncedAt       DateTime              @default(now())
+
+  @@unique([connectionId, entityType, externalId, syncJobId])
+  @@index([syncJobId, outcome])
+  @@index([connectionId, entityType, externalId])
+  @@map("integration_sync_records")
+}
+
+model IntegrationOutboundUpdate {
+  id               String                @id @default(uuid()) @db.Uuid
+  organizationId   String                @db.Uuid
+  organization     Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId       String                @db.Uuid
+  facility         Facility              @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  connectionId     String                @db.Uuid
+  connection       IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  kind             String // appointment-confirmation | handover-summary (closed list)
+  targetType       String // appointment-reference | handover
+  targetId         String                @db.Uuid
+  payloadSummary   Json // pointers only — kind, target reference, specialist/boundary, scheduled time; never a name
+  status           String                @default("pending-approval") // pending-approval | approved | sent | acknowledged | failed | rejected
+  requestedById    String?               @db.Uuid
+  requestedBy      User?                 @relation("OutboundRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  requestedAt      DateTime              @default(now())
+  approvedById     String?               @db.Uuid
+  approvedBy       User?                 @relation("OutboundApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt       DateTime?
+  sentAt           DateTime?
+  acknowledgedAt   DateTime?
+  simulatorAckId   String?
+  rejectionReason  String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([organizationId])
+  @@index([connectionId])
+  @@index([status])
+  @@map("integration_outbound_updates")
+}
+
+// ---------- Phase 5 Track B — HealthOS Voice (simulated) ----------
+// Field lists follow VOICE-ARCHITECTURE §4. Every row carries
+// organizationId + facilityId (RLS as Phase 1). voice_calls gains
+// simulated Boolean (all rows simulated in this phase; the flag is the
+// labelling hook for later phases). voice_recordings.storage_reference
+// holds a simulated:// reference only, never bytes.
+// DEFERRED (stated, not silently dropped — spec §3): voice_agent_
+// permissions is NOT built (the shared `voice` resource matrix governs
+// access); voice_call_participants is NOT built (the transfer card on
+// the call detail carries the human participant until a later phase
+// needs a participant table).
+
+model VoiceAgent {
+  id                      String            @id @default(uuid()) @db.Uuid
+  organizationId          String            @db.Uuid
+  organization            Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId              String            @db.Uuid
+  facility                Facility          @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  name                    String
+  purpose                 String // clinic_inbound | ltc_staff | outbound_qualification
+  providerId              String            @default("simulated")
+  providerAgentRef        String?
+  language                String            @default("en")
+  promptVersion           String            @default("1")
+  disclosureScriptVersion String            @default("1")
+  guardrails              Json?
+  status                  String            @default("active") // draft | active | paused
+  createdById             String?           @db.Uuid
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+
+  phoneNumbers VoicePhoneNumber[]
+  calls        VoiceCall[]
+
+  @@index([organizationId])
+  @@index([facilityId])
+  @@map("voice_agents")
+}
+
+model VoicePhoneNumber {
+  id            String      @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId    String      @db.Uuid
+  facility      Facility    @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  providerId    String      @default("simulated")
+  e164Number    String
+  numberType    String      @default("local") // local | toll_free
+  purpose       String?
+  voiceAgentId  String?     @db.Uuid
+  voiceAgent    VoiceAgent? @relation(fields: [voiceAgentId], references: [id], onDelete: SetNull)
+  status        String      @default("active") // active | suspended
+  purchasedAt   DateTime?
+
+  calls VoiceCall[]
+
+  @@unique([organizationId, e164Number])
+  @@index([organizationId])
+  @@map("voice_phone_numbers")
+}
+
+model VoiceCall {
+  id                  String            @id @default(uuid()) @db.Uuid
+  organizationId      String            @db.Uuid
+  organization        Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId          String            @db.Uuid
+  facility            Facility          @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  providerId          String            @default("simulated")
+  providerCallId      String            @unique
+  voiceAgentId        String?           @db.Uuid
+  voiceAgent          VoiceAgent?       @relation(fields: [voiceAgentId], references: [id], onDelete: SetNull)
+  phoneNumberId       String?           @db.Uuid
+  phoneNumber         VoicePhoneNumber? @relation(fields: [phoneNumberId], references: [id], onDelete: SetNull)
+  direction           String // inbound | outbound | message
+  callerNumber        String?
+  calleeNumber        String?
+  callerName          String? // synthetic persona name, as given on the call
+  status              String            @default("queued") // queued | started | in_progress | transferred | interrupted | voicemail | no_answer | completed | rejected_after_review
+  startedAt           DateTime          @default(now())
+  endedAt             DateTime?
+  durationSeconds     Int?
+  disposition         String?
+  transcriptionStatus String            @default("pending") // pending | completed | failed | refused
+  idempotencyKey      String            @unique
+  simulated           Boolean           @default(true)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  transcripts    VoiceTranscript[]
+  consents       VoiceConsent[]
+  extractedData  VoiceExtractedData[]
+  outcomes       VoiceCallOutcome[]
+  providerEvents VoiceProviderEvent[]
+  actionLinks    VoiceActionLink[]
+  recordings     VoiceRecording[]
+
+  @@index([organizationId])
+  @@index([facilityId, startedAt])
+  @@index([providerCallId])
+  @@map("voice_calls")
+}
+
+model VoiceTranscript {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId     String      @db.Uuid
+  facility       Facility    @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  voiceCallId    String      @db.Uuid
+  voiceCall      VoiceCall   @relation(fields: [voiceCallId], references: [id], onDelete: Cascade)
+  turnIndex      Int
+  speaker        String // caller | agent | human
+  text           String
+  language       String      @default("en")
+  confidence     Float?
+  startedAt      DateTime?
+  endedAt        DateTime?
+  providerTurnId String?
+
+  @@unique([voiceCallId, turnIndex])
+  @@index([voiceCallId, turnIndex])
+  @@map("voice_transcripts")
+}
+
+model VoiceRecording {
+  id               String      @id @default(uuid()) @db.Uuid
+  organizationId   String      @db.Uuid
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId       String      @db.Uuid
+  facility         Facility    @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  voiceCallId      String      @db.Uuid
+  voiceCall        VoiceCall   @relation(fields: [voiceCallId], references: [id], onDelete: Cascade)
+  storageReference String // simulated://… only in this phase — never bytes
+  providerRecordingId String?
+  durationSeconds  Int?
+  mimeType         String?
+  retentionUntil   DateTime?
+  deletedAt        DateTime?
+  deleteReason     String?
+
+  @@index([voiceCallId])
+  @@map("voice_recordings")
+}
+
+model VoiceConsent {
+  id               String      @id @default(uuid()) @db.Uuid
+  organizationId   String      @db.Uuid
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId       String      @db.Uuid
+  facility         Facility    @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  voiceCallId      String      @db.Uuid
+  voiceCall        VoiceCall   @relation(fields: [voiceCallId], references: [id], onDelete: Cascade)
+  consentType      String // record | transcribe | ai_assist | outbound_callback
+  value            String // granted | refused | not_given
+  method           String? // verbal | dtmf | prior_written
+  disclosureVersion String
+  evidence         String? // transcript snippet relied on
+  recordedAt       DateTime    @default(now())
+  recordedBy       String?
+
+  @@unique([voiceCallId, consentType])
+  @@index([voiceCallId])
+  @@map("voice_consents")
+}
+
+model VoiceExtractedData {
+  id                String      @id @default(uuid()) @db.Uuid
+  organizationId    String      @db.Uuid
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId        String      @db.Uuid
+  facility          Facility    @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  voiceCallId       String      @db.Uuid
+  voiceCall         VoiceCall   @relation(fields: [voiceCallId], references: [id], onDelete: Cascade)
+  fieldName         String
+  fieldValue        Json
+  confidence        Float?
+  sourceTurnRef     String?
+  extractionVersion String      @default("1")
+  modelUsed         String      @default("healthos-voice-rules-1")
+  status            String      @default("extracted") // extracted | verified | corrected | rejected
+
+  @@unique([voiceCallId, fieldName, extractionVersion])
+  @@index([voiceCallId])
+  @@map("voice_extracted_data")
+}
+
+model VoiceCallOutcome {
+  id                String      @id @default(uuid()) @db.Uuid
+  organizationId    String      @db.Uuid
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId        String      @db.Uuid
+  facility          Facility    @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  voiceCallId       String      @unique @db.Uuid
+  voiceCall         VoiceCall   @relation(fields: [voiceCallId], references: [id], onDelete: Cascade)
+  intent            String?
+  disposition       String?
+  summary           Json? // standardized summary (VOICE-ARCHITECTURE §10)
+  reviewedById      String?     @db.Uuid
+  reviewedBy        User?       @relation("VoiceOutcomeReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewDecision    String? // confirmed | corrected | rejected
+  reviewedAt        DateTime?
+  reviewReason      String?
+  nextAction        String?
+  nextActionOwnerId String?     @db.Uuid
+  nextActionOwner   User?       @relation("VoiceOutcomeOwner", fields: [nextActionOwnerId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@map("voice_call_outcomes")
+}
+
+model VoiceProviderEvent {
+  id               String      @id @default(uuid()) @db.Uuid
+  organizationId   String      @db.Uuid
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId       String      @db.Uuid
+  facility         Facility    @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  providerId       String      @default("simulated")
+  providerEventId  String
+  voiceCallId      String?     @db.Uuid
+  voiceCall        VoiceCall?  @relation(fields: [voiceCallId], references: [id], onDelete: SetNull)
+  eventType        String
+  rawPayload       Json?
+  receivedAt       DateTime    @default(now())
+  processedAt      DateTime?
+  processingStatus String      @default("pending") // pending | processed | duplicate | failed
+  error            String?
+
+  @@unique([providerId, providerEventId])
+  @@index([voiceCallId])
+  @@map("voice_provider_events")
+}
+
+model VoiceActionLink {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId     String      @db.Uuid
+  facility       Facility    @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  voiceCallId    String      @db.Uuid
+  voiceCall      VoiceCall   @relation(fields: [voiceCallId], references: [id], onDelete: Cascade)
+  actionType     String // create_lead | create_task | create_contact | link_document | schedule_callback | notify
+  targetType     String?
+  targetId       String?     @db.Uuid
+  idempotencyKey String      @unique // voice_call_id + action_type
+  status         String      @default("pending") // pending | done | failed
+  createdAt      DateTime    @default(now())
+
+  @@index([voiceCallId])
+  @@map("voice_action_links")
 }
 
 // ---------- Documents + AI processing ----------

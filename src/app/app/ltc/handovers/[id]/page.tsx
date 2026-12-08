@@ -11,6 +11,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
+import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { StatusPill } from "@/components/design-system";
 import { Avatar, PersonCell } from "@/components/avatar";
@@ -19,6 +20,7 @@ import { ActionForm } from "@/components/action-form";
 import {
   acknowledgeHandoverItemAction,
   recordHandoverCorrectionAction,
+  requestOutboundUpdateAction,
   signHandoverIncomingAction,
   signHandoverOutgoingAction,
 } from "@/lib/actions";
@@ -51,6 +53,17 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
   const residents = await listResidents(db, ctx, handover.facilityId);
   const facility = handover.facility;
   const isSigned = handover.status === "signed";
+  // Phase 5: the Maple Grove Care Records connection at this home,
+  // for sending a signed handover to the simulated care-records
+  // system (approval happens on the connector detail page — this
+  // only drafts the update; unsigned handovers can never be sent).
+  const mgcrConnection = isSigned
+    ? await db.integrationConnection.findFirst({
+        where: { organizationId: ctx.user.organizationId, facilityId: handover.facilityId, externalSystem: { name: "Maple Grove Care Records (simulated)" } },
+        select: { id: true },
+      })
+    : null;
+  const canSendOutbound = hasPermission(ctx.user.roles, "integrations", "update") && !!mgcrConnection;
   const isCompiled = handover.status === "compiled";
 
   return (
@@ -74,6 +87,17 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
               <div className="flex justify-between gap-4"><dt className="text-ink-2">Incoming signature</dt><dd className="font-semibold">{handover.incomingSignedBy ? <PersonCell name={handover.incomingSignedBy.name} size={28} /> : "Not signed yet"}{handover.incomingSignedAt ? ` · ${formatDateTime(handover.incomingSignedAt)}` : ""}</dd></div>
               {handover.supervisorNote ? <div><dt className="text-ink-2">Note for the incoming shift</dt><dd className="mt-1">{handover.supervisorNote}</dd></div> : null}
             </dl>
+            {isSigned && canSendOutbound && mgcrConnection ? (
+              <div className="mt-3 border-t border-border pt-3">
+                <ActionForm action={requestOutboundUpdateAction} submitLabel="Send to Maple Grove Care Records (simulated)" pendingLabel="Drafting…">
+                  <input type="hidden" name="connectionId" value={mgcrConnection.id} />
+                  <input type="hidden" name="kind" value="handover-summary" />
+                  <input type="hidden" name="targetType" value="handover" />
+                  <input type="hidden" name="targetId" value={handover.id} />
+                </ActionForm>
+                <p className="mt-2 text-xs text-ink-2">Drafts an outbound update for approval — nothing is sent until a Facility Manager or Organization Admin approves it on the connector page.</p>
+              </div>
+            ) : null}
           </Card>
 
           <Card className="p-4">

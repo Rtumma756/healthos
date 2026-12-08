@@ -248,3 +248,93 @@ CREATE POLICY tenant_isolation ON ltc_handover_acknowledgements
   USING ("organizationId"::text = current_setting('app.tenant_id', true))
   WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
 
+
+-- ---------- Phase 5 tables ----------
+-- Phase 5 Track A (sync ledger + outbound queue) + Track B (voice):
+-- RLS tenant isolation, same pattern as the existing tables; the
+-- server layer (src/lib/access.ts) remains primary enforcement.
+-- voice_agent_permissions + voice_call_participants are DEFERRED
+-- (spec §3) — no policies for tables that do not exist.
+ALTER TABLE integration_sync_records ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON integration_sync_records;
+CREATE POLICY tenant_isolation ON integration_sync_records
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE integration_outbound_updates ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON integration_outbound_updates;
+CREATE POLICY tenant_isolation ON integration_outbound_updates
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_agents ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_agents;
+CREATE POLICY tenant_isolation ON voice_agents
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_phone_numbers ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_phone_numbers;
+CREATE POLICY tenant_isolation ON voice_phone_numbers
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_calls ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_calls;
+CREATE POLICY tenant_isolation ON voice_calls
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_transcripts ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_transcripts;
+CREATE POLICY tenant_isolation ON voice_transcripts
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_recordings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_recordings;
+CREATE POLICY tenant_isolation ON voice_recordings
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_consents ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_consents;
+CREATE POLICY tenant_isolation ON voice_consents
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_extracted_data ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_extracted_data;
+CREATE POLICY tenant_isolation ON voice_extracted_data
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_call_outcomes ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_call_outcomes;
+CREATE POLICY tenant_isolation ON voice_call_outcomes
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_provider_events ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_provider_events;
+CREATE POLICY tenant_isolation ON voice_provider_events
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_action_links ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_action_links;
+CREATE POLICY tenant_isolation ON voice_action_links
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
