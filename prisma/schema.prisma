@@ -522,6 +522,10 @@ model VoiceCall {
   calleeNumber        String?
   callerName          String? // synthetic persona name, as given on the call
   status              String            @default("queued") // queued | started | in_progress | transferred | interrupted | voicemail | no_answer | completed | rejected_after_review
+  // in_progress = the call ended but its draft still waits for human
+  // review (transferable; B-2 Dec 8 fix round). completed = reviewed,
+  // or no review was needed. transferred / voicemail / no_answer /
+  // interrupted / rejected_after_review are terminal outcomes.
   startedAt           DateTime          @default(now())
   endedAt             DateTime?
   durationSeconds     Int?

@@ -20,6 +20,9 @@ export const dynamic = "force-dynamic";
 
 function statusPill(status: string) {
   if (status === "completed") return <StatusPill variant="success">Completed</StatusPill>;
+  // B-2: in_progress means the call ended but its draft still waits
+  // for human review — the call is transferable until reviewed.
+  if (status === "in_progress") return <StatusPill variant="warning">Needs review</StatusPill>;
   if (status === "transferred") return <StatusPill variant="info">Transferred</StatusPill>;
   if (status === "voicemail") return <StatusPill variant="warning">Voicemail</StatusPill>;
   if (status === "no_answer") return <StatusPill variant="warning">No answer</StatusPill>;

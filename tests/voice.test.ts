@@ -5,7 +5,7 @@
 // facility scoping, reporting figures. Runs against
 // TEST_DATABASE_URL with a throwaway org.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { testDb, makeOrg, makeUser, ctxFor, uniq } from "./helpers";
+import { testDb, makeOrg, makeUser, ctxFor } from "./helpers";
 import {
   getVoiceCallDetail,
   ingestProviderEvent,
@@ -92,7 +92,10 @@ afterAll(async () => {
 describe("scripted inbound call end to end", () => {
   it("plays the disclosure, records per-type consents, transcribes, drafts and summarises — nothing filed yet", async () => {
     const { callId, status } = await start("clinic-inbound-new-patient", clinicId);
-    expect(status).toBe("completed");
+    // B-2: the call is filed for human review, so it is created in a
+    // reviewable (non-terminal) state — not completed — until the
+    // draft is reviewed.
+    expect(status).toBe("in_progress");
     const call = await db.voiceCall.findUnique({ where: { id: callId }, include: { transcripts: true, consents: true, extractedData: true, outcomes: true, recordings: true } });
     expect(call?.simulated).toBe(true);
     expect(call?.voiceAgentId).toBe(clinicAgentId);
@@ -127,6 +130,8 @@ describe("scripted inbound call end to end", () => {
     const { callId } = await start("clinic-inbound-new-patient", clinicId);
     const first = await reviewVoiceDraft(db, managerCtx, callId, "confirmed");
     expect(first.taskId).not.toBeNull();
+    // B-2: confirming the draft finishes the call.
+    expect((await db.voiceCall.findUnique({ where: { id: callId } }))?.status).toBe("completed");
     const tasks = await db.task.findMany({ where: { organizationId: orgId, relatedEntityType: "voice-call", relatedEntityId: callId } });
     expect(tasks).toHaveLength(1);
     expect(tasks[0].title).toContain("Priya Sharma");
@@ -181,42 +186,31 @@ describe("consent refusal", () => {
 
 describe("transfer", () => {
   it("warm transfer records the human briefing on the audit event and refuses a completed call", async () => {
-    // Scripted calls end in a terminal state, so transfer is exercised
-    // on a live (in-progress) call row — the path the UI takes while a
-    // call is still running.
-    const liveProviderCallId = uniq("SIM-LIVE-TRANSFER");
-    const live = await db.voiceCall.create({
-      data: {
-        organizationId: orgId,
-        facilityId: clinicId,
-        providerId: "simulated",
-        providerCallId: liveProviderCallId,
-        voiceAgentId: clinicAgentId,
-        direction: "inbound",
-        callerNumber: "+1-416-555-0111",
-        callerName: "Live Caller (simulated)",
-        status: "in_progress",
-        startedAt: new Date(),
-        idempotencyKey: `${liveProviderCallId}:call`,
-        simulated: true,
-      },
-    });
-    await db.voiceTranscript.create({
-      data: { organizationId: orgId, facilityId: clinicId, voiceCallId: live.id, turnIndex: 0, speaker: "caller", text: "I need to book an appointment next week.", language: "en", confidence: 0.9 },
-    });
-    const result = await transferVoiceCall(db, managerCtx, live.id, { type: "warm", target: "Reception desk" });
+    // B-2: a scripted call whose draft waits for review is created
+    // in_progress (reviewable, transferable) — transfer is exercised
+    // on the real path the UI takes, not on a hand-built row.
+    const { callId, status } = await start("clinic-inbound-new-patient", clinicId);
+    expect(status).toBe("in_progress");
+    const result = await transferVoiceCall(db, managerCtx, callId, { type: "warm", target: "Reception desk" });
     expect(result.status).toBe("transferred");
-    const audit = await db.auditEvent.findFirst({ where: { entityType: "VoiceCall", entityId: live.id, action: "voice.transfer" } });
+    const audit = await db.auditEvent.findFirst({ where: { entityType: "VoiceCall", entityId: callId, action: "voice.transfer" } });
     expect(audit).not.toBeNull();
     const after = audit!.after as { briefing?: { caller?: string; reason?: string; transcriptSoFar?: string[]; facility?: string } };
-    expect(after.briefing?.caller).toContain("Live Caller");
-    expect(after.briefing?.transcriptSoFar?.[0]).toContain("book an appointment");
+    expect(after.briefing?.caller).toContain("Priya Sharma");
+    expect((after.briefing?.transcriptSoFar ?? []).join(" ")).toContain("new patient");
     expect(after.briefing?.facility).toBe("V5 Clinic");
+    // The transferred call shows its briefing on the detail page.
+    const detail = await getVoiceCallDetail(db, adminCtx, callId);
+    expect(detail.call.status).toBe("transferred");
+    expect((detail.transferBriefing as { caller?: string } | null)?.caller).toContain("Priya Sharma");
     // A second transfer is refused: the call is already transferred.
-    await expect(transferVoiceCall(db, managerCtx, live.id, { type: "cold", target: "Nurse" })).rejects.toThrow("cannot be transferred now");
-    // A completed call cannot be transferred either.
-    const { callId } = await start("clinic-inbound-new-patient", clinicId);
-    await expect(transferVoiceCall(db, managerCtx, callId, { type: "warm", target: "Reception desk" })).rejects.toThrow("cannot be transferred now");
+    await expect(transferVoiceCall(db, managerCtx, callId, { type: "cold", target: "Nurse" })).rejects.toThrow("cannot be transferred now");
+    // A completed call cannot be transferred either: review the draft
+    // first (which closes the call as completed), then transfer.
+    const { callId: doneId } = await start("clinic-inbound-new-patient", clinicId);
+    await reviewVoiceDraft(db, managerCtx, doneId, "confirmed");
+    expect((await db.voiceCall.findUnique({ where: { id: doneId } }))?.status).toBe("completed");
+    await expect(transferVoiceCall(db, managerCtx, doneId, { type: "warm", target: "Reception desk" })).rejects.toThrow("cannot be transferred now");
   });
 });
 

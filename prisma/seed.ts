@@ -1612,7 +1612,7 @@ const VOICE_CALL_SEEDS: {
   },
   {
     id: "c2000000-0000-0000-0000-000000000002", scenarioId: "ltc-staff-message", providerCallId: "SIM-CALL-SEED-002",
-    startedAt: T(9, 15), durationSeconds: 20, status: "completed",
+    startedAt: T(9, 15), durationSeconds: 20, status: "in_progress",
     disposition: "staff voice message — draft waiting for review", actorId: carestaffId,
     reviewDecision: null, reviewedAt: null, task: null,
   },
@@ -1738,11 +1738,18 @@ for (const spec of VOICE_CALL_SEEDS) {
     await ensurePhase5Audit("voice.review-confirmed", "VoiceCall", spec.id, facilityId, managerId, { decision: "confirmed", taskId: spec.task!.id });
   }
   if (spec.scenarioId === "inbound-consent-refused") {
-    await ensurePhase5Audit("voice.transfer", "VoiceCall", spec.id, facilityId, spec.actorId, { transferType: "warm", target: "Front desk (simulated human)", reason: "consent refused" });
+    // B-3: the transfer briefing, in the same shape the live
+    // transfer service writes — without it the detail page never
+    // renders the "Transfer — briefing" card. No transcript was
+    // retained for this call (consent refused), so the briefing
+    // carries no transcript or extracted fields.
+    await ensurePhase5Audit("voice.transfer", "VoiceCall", spec.id, facilityId, spec.actorId, { transferType: "warm", target: "Front desk (simulated human)", reason: "consent refused", briefing: { caller: scenario.callerName, reason: "consent refused", transcriptSoFar: [], extractedFields: {}, facility: scenario.agentPurpose === "ltc_staff" ? "Maple Grove LTC" : "Riverside Clinic" } });
   }
   if (spec.scenarioId === "inbound-emergency") {
     await ensurePhase5Audit("voice.emergency-detected", "VoiceCall", spec.id, facilityId, spec.actorId, { phrase: "I can't breathe", guidance: "If this is an emergency, call 911", transferType: "warm", target: "On-call supervisor (simulated emergency contact)" });
-    await ensurePhase5Audit("voice.transfer", "VoiceCall", spec.id, facilityId, spec.actorId, { transferType: "warm", target: "On-call supervisor (simulated emergency contact)", reason: "emergency phrase" });
+    // B-3: same briefing shape as the live emergency transfer
+    // (voice.ts) — the detail page reads it from here.
+    await ensurePhase5Audit("voice.transfer", "VoiceCall", spec.id, facilityId, spec.actorId, { transferType: "warm", target: "On-call supervisor (simulated emergency contact)", reason: "emergency phrase", briefing: { caller: scenario.callerName, reason: draft?.summary.reason ?? "emergency phrase", transcriptSoFar: scenario.turns.map((t) => `${t.speaker}: ${t.text.slice(0, 160)}`), extractedFields: Object.fromEntries((draft?.fields ?? []).map((f) => [f.fieldName, f.value])), facility: scenario.agentPurpose === "ltc_staff" ? "Maple Grove LTC" : "Riverside Clinic" } });
     await db.notification.create({
       data: { organizationId: orgId, userId: managerId, kind: "warning", text: "An emergency call needs your review right now. Open Voice to see it.", targetScreen: `/app/voice/calls/${spec.id}`, targetEntityId: spec.id },
     });

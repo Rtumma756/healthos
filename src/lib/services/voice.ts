@@ -122,6 +122,17 @@ export async function startSimulatedCall(db: Db, ctx: SessionContext, input: Sta
   const durationSeconds = scenario.turns.length * 15;
   const endedAt = new Date(startedAt.getTime() + durationSeconds * 1000);
 
+  // B-2 (Dec 8 fix round): a call whose draft still waits for human
+  // review is not finished — it is created in a reviewable
+  // (non-terminal) state so the transfer form can reach it. Calls
+  // that already ended in a terminal outcome keep that outcome:
+  // emergency / consent-refused calls are already `transferred`, and
+  // for voicemail / no-answer / interrupted calls the caller is gone,
+  // so there is nothing to transfer — but their drafts stay reviewable
+  // through the review queue either way.
+  const draft = scenario.retainTranscript ? extractDraftFromTurns(scenario.turns, scenario.callerName) : null;
+  const status = draft && endStatus === "completed" ? "in_progress" : endStatus;
+
   const call = await db.$transaction(async (tx) => {
     // Raw provider event stored BEFORE processing (idempotency rule,
     // VOICE-ARCHITECTURE §3).
@@ -148,7 +159,7 @@ export async function startSimulatedCall(db: Db, ctx: SessionContext, input: Sta
         direction: scenario.direction,
         callerNumber: scenario.callerNumber,
         callerName: scenario.callerName,
-        status: endStatus,
+        status,
         startedAt,
         endedAt,
         durationSeconds,
@@ -194,7 +205,8 @@ export async function startSimulatedCall(db: Db, ctx: SessionContext, input: Sta
         });
       }
     }
-    const draft = scenario.retainTranscript ? extractDraftFromTurns(scenario.turns, scenario.callerName) : null;
+    // Draft computed before the transaction (B-2: the creation status
+    // above depends on whether a draft awaits review).
     if (draft) {
       for (const f of draft.fields) {
         await tx.voiceExtractedData.create({
@@ -319,6 +331,16 @@ export async function startSimulatedCall(db: Db, ctx: SessionContext, input: Sta
         entityId: created.id,
         after: { phrase: "I can't breathe", guidance: "If this is an emergency, call 911", transferType: transfer.transferType, target: transfer.target },
       });
+      // The briefing the supervisor receives, in the same shape the
+      // manual transfer writes (B-2/B-3): without it the transferred
+      // call shows no briefing card on its detail page.
+      const briefing = {
+        caller: scenario.callerName,
+        reason: draft?.summary.reason ?? "Emergency — caller needs help now",
+        transcriptSoFar: scenario.turns.map((t) => `${t.speaker}: ${t.text.slice(0, 160)}`),
+        extractedFields: Object.fromEntries((draft?.fields ?? []).map((f) => [f.fieldName, f.value])),
+        facility: facility.name,
+      };
       await writeAuditEvent(tx, {
         organizationId: ctx.user.organizationId,
         facilityId: facility.id,
@@ -326,7 +348,7 @@ export async function startSimulatedCall(db: Db, ctx: SessionContext, input: Sta
         action: "voice.transfer",
         entityType: "VoiceCall",
         entityId: created.id,
-        after: { transferType: "warm", target: transfer.target, reason: "emergency phrase" },
+        after: { transferType: "warm", target: transfer.target, reason: "emergency phrase", briefing },
       });
       const supervisors = await managerUserIds(tx, ctx.user.organizationId, facility.id);
       const supervisorId = supervisors.find((id) => id !== ctx.user.id) ?? supervisors[0] ?? null;
@@ -421,7 +443,10 @@ export async function recordVoiceMessage(
         voiceAgentId: agent?.id ?? null,
         direction: "message",
         callerName: input.callerName.trim(),
-        status: "completed",
+        // B-2: a recorded message always carries a draft awaiting
+        // review, so it is created reviewable (in_progress), not
+        // completed — completed means reviewed (or no review needed).
+        status: "in_progress",
         startedAt,
         endedAt: new Date(startedAt.getTime() + turns.length * 10000),
         durationSeconds: turns.length * 10,
@@ -622,6 +647,14 @@ export async function reviewVoiceDraft(
       where: { id: outcome.id },
       data: { reviewDecision: decision, reviewedById: ctx.user.id, reviewedAt: now },
     });
+    // B-2: reviewing the draft finishes the call — a call that was
+    // waiting for review moves to `completed`, so it leaves the review
+    // queue and can no longer be transferred. Calls that ended another
+    // way (voicemail, interrupted, already transferred) keep their
+    // outcome status.
+    if (call.status === "in_progress") {
+      await tx.voiceCall.update({ where: { id: call.id }, data: { status: "completed" } });
+    }
     await writeAuditEvent(tx, {
       organizationId: call.organizationId,
       facilityId: call.facilityId,

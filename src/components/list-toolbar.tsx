@@ -3,6 +3,16 @@
 // inline. No stacked filter rows, no stats strip. Server-side filtering
 // via GET query params — every control in the form resubmits together,
 // so existing filters keep working; selects apply on change.
+//
+// B-1 (Dec 8 fix round): the search controls live in a <form>, but the
+// `action` slot must NOT — a page may pass a form of its own there
+// (notifications passes an ActionForm for "Mark all as read"), and
+// nested <form>s are invalid HTML: the browser drops the inner form
+// tag, so the button submits the outer GET search form instead of its
+// own action (and React raises a #418 hydration error). The action,
+// count, extra and clear link therefore render as siblings of the
+// form inside one outer flex row, so the row looks exactly as before
+// with no form nesting anywhere.
 "use client";
 
 import { useRef, type ReactNode } from "react";
@@ -37,37 +47,39 @@ export function ListToolbar({
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   return (
-    <form ref={formRef} method="get" className="mb-4 flex flex-wrap items-center gap-2" role="search">
-      <input
-        type="search"
-        name="q"
-        defaultValue={searchValue}
-        placeholder={searchPlaceholder}
-        aria-label="Search"
-        className="min-h-10 min-w-0 flex-1 basis-44 rounded-md border border-border bg-white px-3 py-2 text-sm"
-      />
-      {filters.map((f) => (
-        <select
-          key={f.name}
-          name={f.name}
-          defaultValue={f.value}
-          aria-label={f.label}
-          onChange={() => formRef.current?.requestSubmit()}
-          className="min-h-10 max-w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <form ref={formRef} method="get" className="flex min-w-0 flex-1 flex-wrap items-center gap-2" role="search">
+        <input
+          type="search"
+          name="q"
+          defaultValue={searchValue}
+          placeholder={searchPlaceholder}
+          aria-label="Search"
+          className="min-h-10 min-w-0 flex-1 basis-44 rounded-md border border-border bg-white px-3 py-2 text-sm"
+        />
+        {filters.map((f) => (
+          <select
+            key={f.name}
+            name={f.name}
+            defaultValue={f.value}
+            aria-label={f.label}
+            onChange={() => formRef.current?.requestSubmit()}
+            className="min-h-10 max-w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+          >
+            {f.options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        ))}
+        <button
+          type="submit"
+          className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-md border border-border bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
         >
-          {f.options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      ))}
-      <button
-        type="submit"
-        className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-md border border-border bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
-      >
-        Search
-      </button>
+          Search
+        </button>
+      </form>
       {action}
       {count ? <span className="ml-auto text-sm text-ink-2">{count}</span> : null}
       {extra}
@@ -76,6 +88,6 @@ export function ListToolbar({
           Clear
         </a>
       ) : null}
-    </form>
+    </div>
   );
 }
