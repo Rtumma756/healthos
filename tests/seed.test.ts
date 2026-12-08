@@ -13,6 +13,11 @@ function runSeed(): string {
 describe("demo tenant seeder", () => {
   it("reconciles on consecutive runs", { timeout: 120000 }, () => {
     const first = runSeed();
+    // D3 (Phase 3 QA): the history-event count is 47 on a fresh DB and
+    // 48 after a manager/admin list view runs the by-design REF-1045
+    // breach escalation (one `task.escalated` event); the seed never
+    // deletes task events, so a re-seed on a used DB does not restore
+    // 47. The seed self-check tolerates `>=` on history for that reason.
     expect(first).toMatch(/Seed reconciles: 1 org · 2 facilities · 4 locations · 4 departments · 7 users · 6 roles \(168 permissions\) · 26 tasks \(47 history events\) · 16 notifications · 2 workflow templates · 4 communication events · 12 documents \(24 AI jobs\) · 14 workflow instances · 5 referrals \(5 follow-ups, 2 appointments\) · 6 observations · 3 handovers · 4 residents · 2 connectors · 5 sync jobs \(31 sync records\) · 2 outbound updates · 3 voice agents · 3 voice numbers · 7 voice calls \(5 action links\) · audit chain OK/);
     const second = runSeed();
     expect(second).toMatch(/Seed reconciles:/);
@@ -114,6 +119,14 @@ describe("demo tenant seeder", () => {
       expect(tasks1042.filter((t) => t.status !== "done")).toHaveLength(2);
       const followUps1042 = await db.referralFollowUp.count({ where: { referralId: byRef["REF-1042"].id } });
       expect(followUps1042).toBe(2);
+      // D1 (Phase 3 QA): REF-1042's seeded instance sits at the last
+      // step ("follow-up-done") because its two follow-ups are seeded
+      // directly — the follow-up auto-advance never fires for seeded
+      // follow-ups. The demo close journey (mark the 2 open tasks done
+      // → close) depends on it.
+      const inst1042 = await db.workflowInstance.findUnique({ where: { id: byRef["REF-1042"].workflowInstanceId! } });
+      expect(inst1042?.currentStep).toBe("follow-up-done");
+      expect(inst1042?.status).toBe("running");
       const appt = await db.clinicAppointmentReference.findFirst({ where: { referralId: byRef["REF-1042"].id } });
       expect(appt?.specialistName).toBe("Dr. R. Patel — Cardiology");
       // REF-1045 is urgent, referral date 10 days before the seed run:

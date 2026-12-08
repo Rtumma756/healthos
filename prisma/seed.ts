@@ -520,7 +520,7 @@ async function main(): Promise<void> {
       ref: "REF-1042", externalId: "NV-P-101", patientId: "40000000-0000-0000-0000-000000000001", referralId: "40000000-0000-0000-0000-000000000011",
       patient: "Margaret Ellis", age: 78, docId: "20000000-0000-0000-0000-000000000001",
       referredTo: "Dr. R. Patel — Cardiology", referring: "Dr. A. Chen", reason: "Chest pain on exertion", urgency: "routine",
-      referralDate: D("2026-12-05"), status: "open", instanceStep: "task-assigned", instanceStatus: "running",
+      referralDate: D("2026-12-05"), status: "open", instanceStep: "follow-up-done", instanceStatus: "running", // D1 (Phase 3 QA): the two seeded follow-ups never fire the follow-up auto-advance, so the instance is seeded at the last step — otherwise the demo close journey stalls one step short of close.
       tasks: [
         { id: "10000000-0000-0000-0000-000000000006", title: "Call cardiology office — REF-1042", assignee: receptionId, status: "done", dueAt: D("2026-12-09"), history: ["created", "accepted", "completed"] },
         { id: "10000000-0000-0000-0000-000000000007", title: "Send ECG and recent notes — REF-1042", assignee: clinicianId, status: "done", dueAt: D("2026-12-09"), history: ["created", "accepted", "completed"] },
