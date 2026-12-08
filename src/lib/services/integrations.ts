@@ -661,7 +661,7 @@ export async function listConnections(db: Db, ctx: SessionContext, filters: { q?
       lastTestedAt: c.lastTestedAt,
       lastSyncAt: lastJob?.finishedAt ?? lastJob?.startedAt ?? null,
       lastOutcome: lastJob
-        ? `${(byOutcome.applied ?? 0) + (byOutcome.updated ?? 0)} applied · ${byOutcome.duplicate ?? 0} duplicates · ${byOutcome.failed ?? 0} failed`
+        ? `${(byOutcome.applied ?? 0) + (byOutcome.updated ?? 0)} applied · ${byOutcome.duplicate ?? 0} duplicate${(byOutcome.duplicate ?? 0) === 1 ? "" : "s"} · ${byOutcome.failed ?? 0} failed`
         : null,
       lastJobId: lastJob?.id ?? null,
       pendingOutbound,

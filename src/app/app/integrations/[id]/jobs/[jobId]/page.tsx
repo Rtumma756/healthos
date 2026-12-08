@@ -77,7 +77,7 @@ export default async function SyncJobDetailPage({ params }: { params: Promise<{ 
               <StatusPill variant="neutral">Simulated</StatusPill>
             </div>
             <p className="mt-3 text-sm">
-              {job.recordsProcessed} records · {counts.applied} applied · {counts.updated} updated · {counts.duplicates} duplicates · {counts.failed} failed
+              {job.recordsProcessed} records · {counts.applied} applied · {counts.updated} updated · {counts.duplicates} duplicate{counts.duplicates === 1 ? "" : "s"} · {counts.failed} failed
             </p>
             {job.errorSummary ? <p className="mt-1 text-sm text-ink-2">{job.errorSummary}</p> : null}
             <div className="mt-3 flex flex-wrap gap-2">

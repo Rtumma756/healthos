@@ -1247,8 +1247,13 @@ await db.integrationConnection.upsert({
 });
 await db.integrationConnection.upsert({
   where: { id: mgcrConnectionId },
-  update: { organizationId: orgId, facilityId: ltcFacility.id, externalSystemId: mgcrSystem.id, name: "Maple Grove Care Records — Maple Grove LTC", status: "connected", config: {} },
-  create: { id: mgcrConnectionId, organizationId: orgId, facilityId: ltcFacility.id, externalSystemId: mgcrSystem.id, name: "Maple Grove Care Records — Maple Grove LTC", status: "connected", config: {} },
+  // D2 (Dec 7 Phase 5 QA fix round): seeded as "error", not "connected" —
+  // the latest seeded job on this connection (job 5) is partial with one
+  // failed record (MG-R-304), and the runtime flips any non-succeeded job's
+  // connection to "error" (src/lib/services/integrations.ts), so a seeded
+  // "connected" contradicted both spec §2.2 and the runtime.
+  update: { organizationId: orgId, facilityId: ltcFacility.id, externalSystemId: mgcrSystem.id, name: "Maple Grove Care Records — Maple Grove LTC", status: "error", config: {} },
+  create: { id: mgcrConnectionId, organizationId: orgId, facilityId: ltcFacility.id, externalSystemId: mgcrSystem.id, name: "Maple Grove Care Records — Maple Grove LTC", status: "error", config: {} },
 });
 
 async function ensurePhase5Audit(
