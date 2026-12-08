@@ -1307,6 +1307,22 @@ await db.clinicAppointmentReference.upsert({
 // in needs-review by design (no referral keywords).
 async function createSyncDocument(docId: string, title: string, facilityId: string, externalId: string, systemName: string, connectionId: string, jobId: string, hash: string, text: string): Promise<void> {
   const bytes = Buffer.from(text, "utf8");
+  // D-4 (Dec 7 fix round): the same skip-if-processed guard as the
+  // D-2 DOC_SEEDS loop. Processing is deterministic — the same text
+  // through the same local engine always yields the same jobs,
+  // results, status and notifications — so re-running it on every
+  // re-seed wrote 4 more document.process audit events (+ a
+  // needs-review notification for the shift summary, whose
+  // notification.create event came with it) per run. A sync document
+  // that already has AI jobs is already processed: leave it, its
+  // versions and its jobs alone. Only a document with no jobs (fresh
+  // DB, or jobs deleted) goes through the full path. (Same trade-off
+  // as D-2: if the local engine ever changes, seeded sync documents
+  // keep their old processing until the DB is re-created fresh.)
+  const alreadyProcessed = await db.aiProcessingJob.count({ where: { organizationId: orgId, documentId: docId } });
+  if (alreadyProcessed > 0) return;
+  // Re-run safe: drop this document's old versions + AI jobs, then
+  // recreate them and re-process.
   await db.aiProcessingJob.deleteMany({ where: { organizationId: orgId, documentId: docId } });
   await db.documentVersion.deleteMany({ where: { documentId: docId } });
   const provenance = { sourceSystem: systemName, connectionId, syncJobId: jobId, externalId, payloadHash: hash, syncedAt: new Date().toISOString() } as Prisma.InputJsonValue;
@@ -1505,16 +1521,30 @@ await ensurePhase5Audit("sync.outbound-acknowledged", "IntegrationOutboundUpdate
 await ensurePhase5Audit("sync.outbound-requested", "IntegrationOutboundUpdate", "b3000000-0000-0000-0000-000000000002", ltcFacility.id, managerId, { kind: "handover-summary", targetType: "handover", targetId: "90000000-0000-0000-0000-000000000001" });
 
 // Phase 5 notifications (pointer-only): failed job 3, partial job 5,
-// and the outbound update awaiting approval. (The shift-summary
-// needs-review notification was already written by processDocument
-// when its document was processed above; the emergency-call
+// and the outbound update awaiting approval. (The emergency-call
 // notification is written in the voice section below.)
+// D-4 (Dec 7 fix round): the shift-summary needs-review notification
+// was written by processDocument on a fresh seed — but on a re-seed
+// the document is already processed, the guard in createSyncDocument
+// skips re-processing, and notifications were wiped at the top of the
+// seed, so the row is written here when it is missing (same pattern
+// as the doc3Notice row above). The reconcile total stays 16 either
+// way. The row below is exactly what processDocument's notifyManagers
+// writes for that document (warning to the LTC facility manager,
+// pointer text, document link).
+const shiftSummaryNotice = await db.notification.findFirst({
+  where: { organizationId: orgId, targetEntityId: "20000000-0000-0000-0000-000000000012" },
+});
+const phase5NotificationRows: Prisma.NotificationCreateManyInput[] = [
+  { organizationId: orgId, userId: managerId, kind: "warning", text: "A sync needs attention. Open Integrations to see it.", targetScreen: `/app/integrations/${nvConnectionId}`, targetEntityId: JOB3 },
+  { organizationId: orgId, userId: managerId, kind: "warning", text: "A sync needs attention. Open Integrations to see it.", targetScreen: `/app/integrations/${mgcrConnectionId}`, targetEntityId: JOB5 },
+  { organizationId: orgId, userId: adminId, kind: "action", text: "An outbound update is waiting for approval. Open Integrations to review it.", targetScreen: `/app/integrations/${mgcrConnectionId}`, targetEntityId: "b3000000-0000-0000-0000-000000000002" },
+];
+if (!shiftSummaryNotice) {
+  phase5NotificationRows.push({ organizationId: orgId, userId: managerId, kind: "warning", text: "A document needs review before it can be filed. Open Documents to see it.", targetScreen: "/app/documents/20000000-0000-0000-0000-000000000012", targetEntityId: "20000000-0000-0000-0000-000000000012" });
+}
 await db.notification.createMany({
-  data: [
-    { organizationId: orgId, userId: managerId, kind: "warning", text: "A sync needs attention. Open Integrations to see it.", targetScreen: `/app/integrations/${nvConnectionId}`, targetEntityId: JOB3 },
-    { organizationId: orgId, userId: managerId, kind: "warning", text: "A sync needs attention. Open Integrations to see it.", targetScreen: `/app/integrations/${mgcrConnectionId}`, targetEntityId: JOB5 },
-    { organizationId: orgId, userId: adminId, kind: "action", text: "An outbound update is waiting for approval. Open Integrations to review it.", targetScreen: `/app/integrations/${mgcrConnectionId}`, targetEntityId: "b3000000-0000-0000-0000-000000000002" },
-  ],
+  data: phase5NotificationRows,
 });
 
 // ---- Voice agents + numbers (synthetic, provider simulated) ----
