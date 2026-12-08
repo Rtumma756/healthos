@@ -24,6 +24,38 @@ import {
   sha256Hex,
 } from "./services/documents";
 import { isStorageConfigured, uploadDocumentBytes } from "./storage";
+
+// Phase 6: a task created or transitioned from a detail page (referral,
+// observation, document, task, voice call, …) must revalidate that page
+// too. Task actions used to revalidate only /app/tasks, so the detail
+// page kept serving its cached render without the new/updated task —
+// e.g. a follow-up task created from a referral never appeared in the
+// referral's task list until something else revalidated that page.
+// Callers keep revalidating /app/tasks as before; this is additive.
+function revalidateTaskLinkedPage(relatedEntityType?: string | null, relatedEntityId?: string | null) {
+  if (!relatedEntityType || !relatedEntityId) return;
+  if (relatedEntityType === "referral") {
+    revalidatePath("/app/clinics");
+    revalidatePath(`/app/clinics/referrals/${relatedEntityId}`);
+  } else if (relatedEntityType === "observation") {
+    revalidatePath("/app/ltc");
+    revalidatePath(`/app/ltc/observations/${relatedEntityId}`);
+  } else if (relatedEntityType === "document") {
+    revalidatePath("/app/documents");
+    revalidatePath(`/app/documents/${relatedEntityId}`);
+  } else if (relatedEntityType === "task") {
+    revalidatePath(`/app/tasks/${relatedEntityId}`);
+  } else if (relatedEntityType === "voice-call") {
+    revalidatePath("/app/voice");
+    revalidatePath(`/app/voice/calls/${relatedEntityId}`);
+  } else if (relatedEntityType === "sync-job") {
+    revalidatePath("/app/integrations");
+  } else if (relatedEntityType === "workflow") {
+    revalidatePath("/app/workflows");
+  } else if (relatedEntityType === "inbox" || relatedEntityType === "communication") {
+    revalidatePath("/app/inbox");
+  }
+}
 import {
   advanceWorkflow,
   cancelWorkflow,
@@ -190,6 +222,7 @@ export async function createTaskAction(_prev: ActionState, fd: FormData): Promis
     return toActionState(e);
   }
   revalidatePath("/app/tasks");
+  revalidateTaskLinkedPage(formStr(fd, "relatedEntityType"), formStr(fd, "relatedEntityId"));
   redirect("/app/tasks");
 }
 
@@ -209,6 +242,11 @@ export async function transitionTaskAction(_prev: ActionState, fd: FormData): Pr
     return toActionState(e);
   }
   revalidatePath("/app/tasks");
+  const linked = await getDb().task.findUnique({
+    where: { id },
+    select: { relatedEntityType: true, relatedEntityId: true },
+  });
+  revalidateTaskLinkedPage(linked?.relatedEntityType, linked?.relatedEntityId);
   return okState("Task updated.");
 }
 

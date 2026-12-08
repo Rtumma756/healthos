@@ -1,8 +1,117 @@
-# HealthOS — QUALITY BAR (Phase 5)
+# HealthOS — QUALITY BAR (Phase 6)
 
 Standing rules, the proven-good list, and the regression gate for the
 HealthOS app. Nothing ships unless the gate is green. A regression
 suite runs after each fix or update.
+
+## Phase 6 scope — quality + deployment (Dec 8, 2026, branch `phase6-quality-deployment`, base `77129eb`)
+
+Full regression across all phases, live smoke across all phases on a
+local production build, PHIPA-gates review, legacy Supabase API-key
+migration determination, deployment hardening. No new product surface.
+One small app fix (see below). No push, no deploy — independent QA
+follows, then the user's phone UAT remains the final proof per phase.
+
+### Regression gate — GREEN (with the Phase 6 fix)
+- `npm run build` (Turbopack): clean, exit 0.
+- `npx tsc --noEmit`: clean, 0 errors.
+- `npm test` excl. RLS: **194/194, 18 files**. `tests/rls.test.ts` separately: **7/7** (it hardcodes its pool to `healthos_test`; running it inside `npm test` against the suite DB shows the known cross-DB fixture flake — 3 "fixture not found" failures — not a code regression; the separate run is the gate).
+- Seed 3× on a fresh local DB: canonical reconcile line exact every run; audit chain OK; audit events **192 → 193 → 194 (+1/run, D-4 guard holds)**.
+
+### Live smoke — 107/107, exit 0 (run 10, `scripts/smoke-phase6.mjs`)
+Local production build (`next start` :3101) against a freshly seeded
+local dev DB, headless Chromium, all 6 roles sign-in + MFA. Coverage:
+auth matrix + export matrix (401/403/200), all 17 admin pages 200,
+dashboard/inbox/documents/workflows/tasks/notifications/audit/clinics/
+LTC/reports/integrations/voice/settings/facilities/locations/
+departments/organizations, documents upload→process→review→file +
+thin-letter gate, referral create + close gate (refuse no-follow-up →
+refuse open task → close once done), workflow start/advance, task
+create, notifications (pointer-only), audit filters + chain, observation
+wizard + review gate + close gate, handover compile → 5 acks → both
+signatures → locked, LTC reports figures reconcile, integrations sync →
+failure simulation → retry, voice wizard → draft → human confirm
+(exactly one task), reports pages, 390px + 1440px no horizontal overflow
+on all 13 checked pages. DB-side reconcile: clinic 2/2 completed within
+SLA = 100%; LTC 5/5 reviewed flagged on time = 100%; voice confirm
+created exactly 1 action link/task; audit 192 → 267 across the run.
+
+### App fix in Phase 6 (small, safe, suite-covered)
+- **Task actions now revalidate the linked detail page** (`src/lib/actions.ts`,
+  `revalidateTaskLinkedPage`): `createTaskAction` and
+  `transitionTaskAction` revalidated only `/app/tasks`, so a detail page
+  (referral, observation, document, task, voice call, sync-job,
+  workflow, inbox) kept serving its cached render without the new or
+  updated task — e.g. a follow-up task created from a referral never
+  appeared in that referral's task list. Found via the smoke probe
+  (3 consecutive runs showed the stale list while the DB was correct;
+  direct replays and fresh-context loads rendered correctly). The
+  revalidation is additive; the regression gate stayed green (194/194 +
+  7/7 RLS) and the smoke went 105/107 → 107/107 after the fix plus
+  probe-side fresh-context verification.
+- **Probe hardening (probe only, not the app):** polling waits for
+  streamed/persisted state after mutations (ActionForm shows its message
+  inline and does not refresh the page); facility-scoped checks run as
+  admin where the LTC manager legitimately cannot see Riverside data;
+  the handover ack loop waits for the ack list to render before counting
+  (a bare `count()` returns 0 on a half-streamed page and broke the loop
+  early); never click a disabled button (guard + report instead of a
+  harness-crashing timeout).
+
+### PHIPA-gates status — see `PHASE6-PHIPA-REVIEW.md`
+Technical controls VERIFIED (Canadian storage ca-central-1, RBAC +
+facility scoping + RLS, hash-chained audit, 12-hour sessions + MFA).
+Standing discipline VERIFIED (synthetic-only, never the authoritative
+record, nothing auto-filed, AI never diagnoses/prescribes/triages,
+no localStorage health data, pointer-only notifications, voice
+disclosure). **G1–G4 (PIA, breach process, PHIPA agreement, facility
+approval) remain OPEN — not done, not claimed.** No real PHI anywhere.
+
+### API-key migration — BLOCKED (not done, exact steps documented)
+The app consumes the legacy keys as `SUPABASE_SERVICE_ROLE_KEY`
+(`src/lib/storage.ts`, private `documents` bucket uploads) and
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` (`src/lib/supabase-auth.ts`, Supabase
+Auth path only — local auth is the default). Installed `supabase-js`
+is **2.120.0**, which explicitly understands the new formats
+(`isNewApiKey` in the installed dist: `sb_publishable_` /
+`sb_secret_` go only in the `apikey` header, never as Bearer) — so the
+migration is an **env-value swap with no code change**. No new key has
+been created or rotated (no dashboard access in this task), so nothing
+is claimed done. Remaining steps: (1) Supabase dashboard → project
+Settings → API Keys → create a new secret key (`sb_secret_…`) and a
+new publishable key (`sb_publishable_…`); (2) Vercel → project
+`healthos` → Settings → Environment Variables → set
+`SUPABASE_SERVICE_ROLE_KEY` to the new secret key (Production) and
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` to the new publishable key (Production);
+(3) redeploy production; (4) verify sign-in + a document upload against
+the live deployment; (5) only then revoke the legacy keys in the
+dashboard. Legacy keys retire early 2027.
+
+### Deployment hardening
+- Production verified via Vercel CLI: `dpl_7sPNfAxRmcD9VAmYpwcqVxR5p6zu`
+  READY at `77129eb` on `main`, aliases include
+  `healthos-rtumma756.vercel.app`; `curl` on the production domain 200,
+  `/auth/signin` 200.
+- Env-var listing via the Vercel connector is not permissioned
+  (`list_env_variables` has no reviewed binding), so names could not be
+  listed that way; presence is evidenced by the live app serving +
+  the Dec 7 hosted verification (storage bucket + keys set). Values are
+  never reproduced.
+- Deployment-protection settings are not exposed by the connector's
+  `get_deployment` payload — confirm in the Vercel dashboard
+  (Project → Settings → Deployment Protection) that the demo app's
+  protection is as expected; the app itself is public with its own
+  sign-in + demo banner, which is the intended posture for a demo.
+- Nothing found that would break a fresh deploy: build is clean on
+  Turbopack; build-time env requirements are the existing ones
+  (DATABASE_URL at build/prisma-generate time on this VM only — Vercel
+  builds on its own network and is unaffected).
+
+### Still owed (not Phase 6's to close)
+- Independent QA of Phase 6 (this branch) + the user's phone UAT.
+- Live upload test as clinician2, live UAT re-check (owed from Phase 2).
+- API-key rotation (steps above) + legacy-key revocation after verification.
+- G1–G4 process gates (human + facility, no code can close them).
 
 ## Standing rules (user-stated, all products)
 
