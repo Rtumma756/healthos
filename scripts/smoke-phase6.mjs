@@ -1,6 +1,12 @@
 // HealthOS Phase 6 smoke probe — full regression across ALL phases on a
 // local production build against a freshly seeded dev DB.
-// Run: DEMO_PASSWORD=<demo password> node scripts/smoke-phase6.mjs
+// Run: npx tsx scripts/smoke-phase6-setup.ts   (inserts the probe referral
+//        letter through the real service path — see D-2; run once per
+//        FRESHLY CREATED dev DB: drop/recreate, migrate, seed, then
+//        setup. A re-seed of a DB a smoke run already touched fails
+//        the seed self-check on the leftover probe rows — the seed
+//        never deletes documents, tasks or workflow instances.)
+//      DEMO_PASSWORD=<demo password> node scripts/smoke-phase6.mjs
 // Server must be up on :3101 (npm run build && DATABASE_URL=<dev db> npm start -p 3101).
 // Uses the worktree's own otplib + playwright-core (installed --no-save)
 // and the Playwright chromium already in ~/.cache/ms-playwright.
@@ -104,9 +110,14 @@ const CARE = "carestaff@maple-grove.demo";
 const AUDITOR = "auditor@maple-grove.demo";
 const RECEPTION = "reception@maple-grove.demo";
 const DERM_DOC = "20000000-0000-0000-0000-000000000004";
-// Synthetic verified referral letter inserted by the runner (SQL) so the
-// referral create/close gate can be driven through the real UI. The seeded
-// dermatology letter can never become a referral (thin letter, no referral
+// Synthetic verified referral letter inserted by
+// scripts/smoke-phase6-setup.ts through the real service path
+// (processDocument + verify-all-fields + confirmDocument), so the
+// "Referral intake" instance is auto-started and linked — the close
+// gate genuinely engages. A letter inserted by hand (SQL) bypasses
+// the auto-start, leaves the referral with no linked instance, and
+// the close check passes vacuously (D-2). The seeded dermatology
+// letter can never become a referral (thin letter, no referral
 // classification — D2 Phase 3 QA), so it must NOT be used for that flow.
 const PROBE_DOC_ID = process.env.PROBE_DOC_ID || "a0000000-0000-0000-0000-000000000001";
 const PROBE_NOTE = "Phase 6 probe observation — fall flag, recorded by care staff";
@@ -299,8 +310,9 @@ try {
       await page.locator("#ref-date").fill("2026-12-06");
       await page.getByRole("button", { name: "Create referral record" }).click();
       await page.waitForLoadState("networkidle");
-      // The create action redirects to the new referral page; if the
-      // redirect did not fire, the doc page shows the referral link.
+      // The create action returns okState, it does NOT redirect — the
+      // doc page shows the referral link (D-2). Wait briefly for a
+      // navigation in case one ever lands, then fall back to the link.
       try {
         await page.waitForURL("**/app/clinics/referrals/*", { timeout: 5000 });
       } catch {
@@ -327,6 +339,11 @@ try {
     await page.goto(newReferralUrl, { waitUntil: "networkidle" });
     let body = await page.textContent("body");
     check("new referral page shows patient + routine SLA", body.includes("Phase 6 Probe Patient") && /14 days|Due Dec/i.test(body));
+    // D-2: the close gate only engages when a running "Referral
+    // intake" instance is linked — if the probe letter had been set
+    // up by hand, this line would be absent and the close check
+    // below would pass vacuously. Fail here instead.
+    check("referral links its running Referral intake instance (gate engaged)", body.includes("Referral intake") && body.includes("running"), "no linked workflow on the referral page");
     await page.getByRole("button", { name: "Mark referral complete" }).click();
     await page.waitForLoadState("networkidle");
     await waitHas(page, "Close is blocked — record at least one follow-up first");
@@ -410,6 +427,30 @@ try {
       body.includes("This referral is completed") && (await fpage.getByRole("button", { name: "Mark referral complete" }).count()) === 0,
       "completed state shown after reload",
     );
+    // D-4: the follow-up task links back to its referral. From the
+    // completed referral page, open the task via its title link, then
+    // follow "Back to referral" and land on the referral again.
+    const taskLink = fpage.getByRole("link", { name: "Call the dermatology office — probe referral" });
+    if (await taskLink.count()) {
+      await taskLink.first().click();
+      await fpage.waitForLoadState("networkidle");
+      await fpage.waitForURL("**/app/tasks/*", { timeout: 10000 });
+      const tBody = await fpage.textContent("body");
+      const backHref = await fpage.getByRole("link", { name: "Back to referral" }).first().getAttribute("href").catch(() => null);
+      check("referral-linked task detail shows Back to referral", tBody.includes("Back to referral") && !!backHref && backHref.includes("/app/clinics/referrals/"), backHref || "no back-link");
+      if (backHref) {
+        await fpage.getByRole("link", { name: "Back to referral" }).first().click();
+        await fpage.waitForLoadState("networkidle");
+        await fpage.waitForURL("**/app/clinics/referrals/*", { timeout: 10000 });
+        const rBody = await fpage.textContent("body");
+        check("Back to referral navigates to the referral", fpage.url() === newReferralUrl && rBody.includes("This referral is completed"), fpage.url());
+      } else {
+        check("Back to referral navigates to the referral", false, "no back-link to click");
+      }
+    } else {
+      check("referral-linked task detail shows Back to referral", false, "no task title link on referral page");
+      check("Back to referral navigates to the referral", false, "no task title link on referral page");
+    }
     await fresh.ctx.close();
   } else {
     check("referral close gate (skipped — no referral)", false, "no referral URL");

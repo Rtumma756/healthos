@@ -58,6 +58,74 @@ created exactly 1 action link/task; audit 192 → 267 across the run.
   early); never click a disabled button (guard + report instead of a
   harness-crashing timeout).
 
+### Phase 6 QA fix round — D-1/D-2/D-3/D-4 (Dec 8, 2026, branch `p6-fix-d1-d4`, base `9cf855d`)
+Independent Phase 6 QA verdict was SHIP WITH NOTES (see
+`QA-REPORT-PHASE6.md`); this round fixes its four defects. No push, no
+deploy — independent re-QA follows, then the user's phone UAT remains
+the final proof.
+- **D-1 (MEDIUM) — referral close was unreachable in the real flow
+  without manual workflow advances.** Root cause: `autoAdvanceInstance`
+  (`src/lib/services/workflows.ts`) had no guard branch for next-step
+  `reviewed`, so the auto-started "Referral intake" instance could never
+  leave `classified` via events — and completing the last follow-up task
+  never advanced it either (`transitionTask` only auto-advanced
+  observation-linked tasks). Fix (close gate itself unchanged — close
+  still requires all linked tasks done + ≥1 follow-up): (a) a `reviewed`
+  guard — advance once the source letter is human-verified/filed, the
+  human-review gate having already passed; (b) `transitionTask` now
+  auto-advances referral-linked tasks, so completing the last open task
+  carries the instance to `follow-up-done` once a follow-up is recorded;
+  (c) `createReferralFromDocument` advances the freshly linked instance
+  as far as the already-satisfied conditions allow. Real-flow chain is
+  now confirm → `reviewed` → task created → `task-assigned` → task done
+  → `follow-up-done` → close, with zero manual advances. Verified live
+  (see smoke below) and by a new service test ("closes on the real flow
+  with no manual workflow advances", which **fails on the unfixed code**
+  — proven by stashing the three service files — and passes with the
+  fix). Two existing tests were updated to the fixed behaviour (instance
+  is at `reviewed`, not `classified`, after creation; the close-refusal
+  test now uses the still-refusing case — follow-up recorded, no task —
+  so the gate itself stays covered).
+- **D-2 (LOW) — probe coverage gap.** New `scripts/smoke-phase6-setup.ts`
+  (`npx tsx scripts/smoke-phase6-setup.ts`, run once per freshly created
+  dev DB) inserts the probe referral letter through the real service path
+  (`processDocument` + verify-every-field via `reviewAiResult` +
+  `confirmDocument`, mirroring the seed), so the "Referral intake"
+  instance is auto-started and linked — the close gate genuinely engages.
+  It asserts the instance is running at `reviewed` and refuses when a
+  referral already exists for the probe letter (re-seed first). The smoke
+  now also asserts the referral page links its running instance before
+  the close steps. The wrong "the create action redirects" comment is
+  corrected: `createReferralAction` returns `okState`, no redirect.
+  Runner note: a re-seed of a DB a smoke run already touched fails the
+  seed self-check on the leftover probe rows (the seed never deletes
+  documents/tasks/instances) — the smoke needs a fresh DB
+  (drop/recreate, migrate, seed, setup).
+- **D-3 (LOW) — stale comment** at `referrals.ts` (recordFollowUp):
+  "A first follow-up moves the linked workflow to its last step" now
+  describes the actual one-step advance and which event carries each hop.
+- **D-4 (LOW) — task detail back-link.** A referral-linked task now
+  shows "Back to referral \<referenceNo\>" in its "From:" line, same
+  pattern as document/workflow/observation/sync-job/voice-call links.
+- **Verification (own worktree, own local DBs `healthos_p6fix_dev` /
+  `healthos_p6fix_test`, hosted DB untouched):** `npm run build`
+  (Turbopack) clean; `npx tsc --noEmit` clean, 0 errors; `npm test`
+  excl. RLS **195/195, 18 files** (was 194/194; +1 is the new D-1 test);
+  `tests/rls.test.ts` separately **7/7**; full `npm test` 199/202 — the
+  same known 3-test cross-DB RLS flake QA documented, reproduced on
+  re-run (separate RLS run is the gate and is green). Seed 3× on a fresh
+  dev DB: canonical reconcile line exact every run, chain OK, audit
+  events **192 → 193 → 194 (+1/run)**. Live smoke on a local production
+  build (`next start` :3101, freshly seeded dev DB, setup script first):
+  run 1 **108/108** (107 original + the new gate-engaged check), run 2
+  on a fresh DB **110/110** (adds the two D-4 checks); audit 202 → 280
+  (+78) across run 2. Live D-1 evidence: probe referral completed with
+  zero manual workflow advances, `referral.complete` audited exactly
+  once, linked instance finished at step `follow-up-done`. Live D-4
+  evidence: task detail shows "Back to referral" and clicking it lands
+  on the referral page. Still owed: independent re-QA, live-browser UAT
+  + the user's phone test.
+
 ### PHIPA-gates status — see `PHASE6-PHIPA-REVIEW.md`
 Technical controls VERIFIED (Canadian storage ca-central-1, RBAC +
 facility scoping + RLS, hash-chained audit, 12-hour sessions + MFA).

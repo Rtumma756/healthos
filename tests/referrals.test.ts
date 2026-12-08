@@ -206,7 +206,11 @@ describe("referral creation gate", () => {
     expect(ref?.workflowInstanceId).not.toBeNull();
     const inst = await db.workflowInstance.findUnique({ where: { id: ref!.workflowInstanceId! } });
     expect((inst?.context as { referralId?: string }).referralId).toBe(id);
-    expect(inst?.currentStep).toBe("classified");
+    // D-1 fix: confirming the verified letter already advanced the
+    // instance from `classified` to `reviewed` (the human-review gate
+    // has passed), and creating the referral keeps it there — the
+    // follow-up/task events carry it the rest of the way.
+    expect(inst?.currentStep).toBe("reviewed");
     const audit = await db.auditEvent.findMany({ where: { organizationId: orgId, entityType: "ClinicReferral", entityId: id } });
     expect(audit.map((a) => a.action)).toContain("referral.create");
     const notes = await db.notification.findMany({
@@ -276,8 +280,11 @@ describe("close gate (M1 live count)", () => {
     const docId = await makeDoc(REFERRAL_TEXT, "Close-gate referral", true, nextRef());
     const { id } = await makeReferral(docId);
     const ref = await db.clinicReferral.findUnique({ where: { id } });
-    // Move the workflow to `reviewed` so task creation advances it.
-    await advanceWorkflow(db, adminCtx, ref!.workflowInstanceId!);
+    // D-1 fix: no manual advance — confirming the letter already put
+    // the instance at `reviewed`, so task creation advances it.
+    expect(ref?.workflowInstanceId).not.toBeNull();
+    const instBefore = await db.workflowInstance.findUnique({ where: { id: ref!.workflowInstanceId! } });
+    expect(instBefore?.currentStep).toBe("reviewed");
     const t1 = await createTask(db, adminCtx, { title: "Call the office", facilityId: clinicId, module: "clinic", assigneeId: receptionId, relatedEntityType: "referral", relatedEntityId: id });
     const t2 = await createTask(db, adminCtx, { title: "Send the notes", facilityId: clinicId, module: "clinic", assigneeId: clinicianId, relatedEntityType: "referral", relatedEntityId: id });
     const inst = await db.workflowInstance.findUnique({ where: { id: ref!.workflowInstanceId! } });
@@ -310,11 +317,38 @@ describe("close gate (M1 live count)", () => {
     const { id } = await makeReferral(docId);
     const ref = await db.clinicReferral.findUnique({ where: { id } });
     const instBefore = await db.workflowInstance.findUnique({ where: { id: ref!.workflowInstanceId! } });
-    expect(instBefore?.currentStep).toBe("classified");
-    const t = await createTask(db, adminCtx, { title: "Call the office", facilityId: clinicId, module: "clinic", assigneeId: receptionId, relatedEntityType: "referral", relatedEntityId: id });
-    await transitionTask(db, adminCtx, t.id, "complete", { note: "Called." });
+    // D-1 fix: the instance is at `reviewed` after creation. A
+    // follow-up alone cannot move it on — the next step
+    // (`task-assigned`) needs a task — so the close gate still
+    // refuses, and the refusal names the workflow.
+    expect(instBefore?.currentStep).toBe("reviewed");
     await recordFollowUp(db, receptionCtx, id, { type: "Called the specialist's office", note: "Called." });
+    const instAfter = await db.workflowInstance.findUnique({ where: { id: ref!.workflowInstanceId! } });
+    expect(instAfter?.currentStep).toBe("reviewed");
     await expect(completeReferral(db, adminCtx, id)).rejects.toThrow(/finish the workflow first/i);
+  });
+
+  it("closes on the real flow with no manual workflow advances (D-1)", async () => {
+    const docId = await makeDoc(REFERRAL_TEXT, "Real-flow referral", true, nextRef());
+    const { id } = await makeReferral(docId);
+    const ref = await db.clinicReferral.findUnique({ where: { id } });
+    // Follow-up first, then the follow-up task, then complete it —
+    // exactly the order a user drives in the UI. No advanceWorkflow
+    // anywhere: each event must carry the instance one step.
+    await recordFollowUp(db, receptionCtx, id, { type: "Called the specialist's office", note: "Called — received." });
+    const t = await createTask(db, adminCtx, { title: "Call the office", facilityId: clinicId, module: "clinic", assigneeId: receptionId, relatedEntityType: "referral", relatedEntityId: id });
+    const afterTask = await db.workflowInstance.findUnique({ where: { id: ref!.workflowInstanceId! } });
+    expect(afterTask?.currentStep).toBe("task-assigned");
+    await transitionTask(db, adminCtx, t.id, "complete", { note: "Called." });
+    const afterDone = await db.workflowInstance.findUnique({ where: { id: ref!.workflowInstanceId! } });
+    expect(afterDone?.currentStep).toBe("follow-up-done");
+    await completeReferral(db, adminCtx, id);
+    const done = await db.clinicReferral.findUnique({ where: { id } });
+    expect(done?.status).toBe("completed");
+    const closedInst = await db.workflowInstance.findUnique({ where: { id: ref!.workflowInstanceId! } });
+    expect(closedInst?.status).toBe("completed");
+    const audit = await db.auditEvent.findMany({ where: { organizationId: orgId, entityType: "ClinicReferral", entityId: id } });
+    expect(audit.map((a) => a.action)).toContain("referral.complete");
   });
 
   it("reception cannot close a referral; the update gate names the manager role", async () => {

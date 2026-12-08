@@ -11,7 +11,7 @@ import { requireFacilityAccess, requireOrgAccess } from "../access";
 import { writeAuditEvent } from "../audit";
 import { requireAssigneeInScope } from "./assignees";
 import { createNotification, notifyManagers } from "./notifications";
-import { autoAdvanceForObservation, autoAdvanceForTask } from "./workflows";
+import { autoAdvanceForObservation, autoAdvanceForReferral, autoAdvanceForTask } from "./workflows";
 
 type Db = PrismaClient;
 
@@ -212,6 +212,16 @@ export async function transitionTask(
     // complete -> acknowledged when all are done).
     if (task.relatedEntityType === "observation" && task.relatedEntityId) {
       await autoAdvanceForObservation(tx, ctx, task.relatedEntityId);
+    }
+    // Phase 3 (D-1 fix): a referral-linked task moving may advance
+    // the linked "Referral intake" instance — completing the last
+    // open follow-up task carries it to `follow-up-done` once a
+    // follow-up is recorded. Without this, the instance could never
+    // reach its last step on the real flow (no later event fires
+    // after the task is done), and the referral close gate could
+    // never pass without manual workflow advances.
+    if (task.relatedEntityType === "referral" && task.relatedEntityId) {
+      await autoAdvanceForReferral(tx, ctx, task.relatedEntityId);
     }
   });
 }

@@ -301,6 +301,13 @@ export async function createReferralFromDocument(
         where: { id: referral.id },
         data: { workflowInstanceId: linked.id },
       });
+      // D-1 fix: advance the linked instance as far as the
+      // already-satisfied conditions allow (a verified letter carries
+      // it from `classified` to `reviewed`). Without this, an instance
+      // that never saw the confirm event would sit at `classified`
+      // until a follow-up or task event — and no event could move it
+      // past `reviewed` at all before the D-1 guard.
+      await autoAdvanceForReferral(tx, ctx, referral.id);
     }
     await writeAuditEvent(tx, {
       organizationId: doc.organizationId,
@@ -649,7 +656,13 @@ export async function recordFollowUp(
       entityId: referral.id,
       after: { followUpId: followUp.id, type: input.type, appointmentId: appointmentId ?? null },
     });
-    // A first follow-up moves the linked workflow to its last step.
+    // A follow-up advances the linked workflow one step toward its
+    // last step — it never jumps straight there. From `reviewed` it
+    // needs a task to reach `task-assigned`; from `task-assigned` a
+    // recorded follow-up reaches `follow-up-done`. The final hop
+    // after the task is done comes from the task-completion event
+    // (see transitionTask), so the close gate can pass with no
+    // manual workflow advances.
     await autoAdvanceForReferral(tx, ctx, referral.id);
     return { id: followUp.id, appointmentId };
   });

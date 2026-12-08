@@ -80,6 +80,15 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
           select: { id: true, status: true, residentReference: { select: { displayName: true, roomLabel: true } } },
         })
       : null;
+  // D-1 fix round (D-4): a referral-linked follow-up task had no way
+  // back to its referral — every other linked type has one on this page.
+  const linkedReferral =
+    task.relatedEntityType === "referral" && task.relatedEntityId
+      ? await db.clinicReferral.findUnique({
+          where: { id: task.relatedEntityId },
+          select: { id: true, referenceNo: true, status: true },
+        })
+      : null;
   const linkedSyncJob =
     task.relatedEntityType === "sync-job" && task.relatedEntityId
       ? await db.integrationSyncJob.findUnique({
@@ -119,7 +128,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               {task.escalated && <StatusPill variant="danger">Escalated</StatusPill>}
             </div>
             {task.description ? <p className="mt-3 text-sm">{task.description}</p> : null}
-            {linkedDoc || linkedWorkflow || linkedTask || linkedObservation || linkedSyncJob || linkedVoiceCall || task.relatedEntityType === "communication" ? (
+            {linkedDoc || linkedWorkflow || linkedTask || linkedObservation || linkedSyncJob || linkedVoiceCall || linkedReferral || task.relatedEntityType === "communication" ? (
               <p className="mt-3 text-sm text-ink-2">
                 From:{" "}
                 {linkedDoc ? (
@@ -145,6 +154,10 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                 ) : linkedVoiceCall ? (
                   <>
                     Voice call — <Link href={`/app/voice/calls/${linkedVoiceCall.id}`} className="font-semibold text-accent">{linkedVoiceCall.callerName ?? "Simulated call"}</Link> · {linkedVoiceCall.status}
+                  </>
+                ) : linkedReferral ? (
+                  <>
+                    Referral — <Link href={`/app/clinics/referrals/${linkedReferral.id}`} className="font-semibold text-accent">Back to referral {linkedReferral.referenceNo}</Link> · {linkedReferral.status}
                   </>
                 ) : (
                   <>Inbox message — <Link href="/app/inbox" className="font-semibold text-accent">open the inbox</Link></>

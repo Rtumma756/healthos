@@ -8,6 +8,12 @@
 // Auto-advance rules (seeded templates):
 //  - "classified" step: advances when the linked document reaches
 //    classified / extracted / verified / filed.
+//  - "reviewed" step (Referral intake): advances once the linked
+//    document is human-verified / filed — the human-review gate has
+//    already passed at that point, so a verified letter is reviewed
+//    by definition. (D-1 fix: without this branch the instance could
+//    never leave `classified` via events, and the referral close gate
+//    could never pass without manual advances.)
 //  - "task-assigned" step (Referral intake) / "task-created" step
 //    (Observation follow-up): advances when a task linked to the
 //    instance is created.
@@ -203,10 +209,12 @@ export async function autoStartReferralWorkflow(
 }
 
 const DOC_CLASSIFIED_STATUSES = ["classified", "extracted", "verified", "filed"];
+const DOC_VERIFIED_STATUSES = ["verified", "filed"];
 
 /** Advance an instance's current step while its condition holds.
- *  Called after a document is classified/extracted and after a task
- *  linked to the instance is created. Returns the new current step. */
+ *  Called after a document is classified/extracted/verified and after
+ *  a task linked to the instance is created or moves. Returns the new
+ *  current step. */
 export async function autoAdvanceInstance(
   tx: Prisma.TransactionClient,
   ctx: SessionContext,
@@ -223,6 +231,14 @@ export async function autoAdvanceInstance(
   if (next.id === "classified" && context.documentId) {
     const doc = await tx.document.findUnique({ where: { id: context.documentId }, select: { status: true } });
     mayAdvance = !!doc && DOC_CLASSIFIED_STATUSES.includes(doc.status);
+  } else if (next.id === "reviewed" && context.documentId) {
+    // D-1 fix: the source letter is human-verified (or filed) by the
+    // time a referral can be created from it, so the `reviewed` step
+    // is satisfied by the document's own verified status. Without
+    // this branch no event could ever move the instance past
+    // `classified`, and the referral close gate stayed unreachable.
+    const doc = await tx.document.findUnique({ where: { id: context.documentId }, select: { status: true } });
+    mayAdvance = !!doc && DOC_VERIFIED_STATUSES.includes(doc.status);
   } else if ((next.id === "task-assigned" || next.id === "task-created") && context.documentId) {
     // A task linked to the instance (via context.taskId or via the
     // document) satisfies the step.
