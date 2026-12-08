@@ -274,7 +274,14 @@ describe("demo tenant seeder", () => {
         "Maple Grove Care Records (simulated)",
         "Northview EMR (simulated)",
       ]);
-      expect(connections.every((c) => c.status === "connected")).toBe(true);
+      // D2 (Dec 7 Phase 5 QA fix round): Northview's latest seeded job
+      // succeeded, so it stays connected; Maple Grove's latest seeded job
+      // (job 5) is partial with a failed record, so — like the runtime —
+      // the seed leaves it in error.
+      expect(connections.map((c) => [c.externalSystem.name, c.status])).toEqual([
+        ["Maple Grove Care Records (simulated)", "error"],
+        ["Northview EMR (simulated)", "connected"],
+      ]);
       const jobs = await db.integrationSyncJob.findMany({
         where: { organizationId: org!.id },
         orderBy: { createdAt: "asc" },

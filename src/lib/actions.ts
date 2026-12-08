@@ -817,7 +817,7 @@ export async function syncNowAction(_prev: ActionState, fd: FormData): Promise<A
     revalidatePath("/app/integrations");
     revalidatePath(`/app/integrations/${connectionId}`);
     if (summary.status === "succeeded") {
-      return okState(`Sync finished — ${summary.applied + summary.updated} applied · ${summary.duplicates} duplicates · ${summary.failed} failed.`);
+      return okState(`Sync finished — ${summary.applied + summary.updated} applied · ${summary.duplicates} duplicate${summary.duplicates === 1 ? "" : "s"} · ${summary.failed} failed.`);
     }
     return { ok: false, message: `Sync ${summary.status} — ${summary.errorSummary ?? "see the job for details."}` };
   } catch (e) {
@@ -834,7 +834,7 @@ export async function retrySyncJobAction(_prev: ActionState, fd: FormData): Prom
     const summary = await retrySyncJob(getDb(), ctx, jobId);
     revalidatePath("/app/integrations");
     return summary.status === "succeeded"
-      ? okState(`Retry finished — ${summary.applied + summary.updated} applied · ${summary.duplicates} duplicates · ${summary.failed} failed.`)
+      ? okState(`Retry finished — ${summary.applied + summary.updated} applied · ${summary.duplicates} duplicate${summary.duplicates === 1 ? "" : "s"} · ${summary.failed} failed.`)
       : { ok: false, message: `Retry ${summary.status} — ${summary.errorSummary ?? "see the job for details."}` };
   } catch (e) {
     return toActionState(e);

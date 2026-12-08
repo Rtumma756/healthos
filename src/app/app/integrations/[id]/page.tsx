@@ -48,7 +48,8 @@ function outboundPill(status: string) {
 }
 
 function outcomeLine(counts: Record<string, number>) {
-  return `${counts.applied ?? 0} applied · ${counts.updated ?? 0} updated · ${counts.duplicate ?? 0} duplicates · ${counts.failed ?? 0} failed`;
+  const dups = counts.duplicate ?? 0;
+  return `${counts.applied ?? 0} applied · ${counts.updated ?? 0} updated · ${dups} duplicate${dups === 1 ? "" : "s"} · ${counts.failed ?? 0} failed`;
 }
 
 export default async function ConnectionDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -222,7 +223,7 @@ export default async function ConnectionDetailPage({ params }: { params: Promise
 
           {canRun && (
             <Card className="p-4">
-              <h2 className="text-h2">Demo control — simulate a failure</h2>
+              <h2 className="text-h2">Simulate failure on next sync</h2>
               <p className="mt-1 text-sm text-ink-2">
                 Labelled demo control: arms exactly one failure on the next sync only. Use it to practise the failed-sync and retry flow — no real system is involved.
               </p>
