@@ -356,6 +356,24 @@ async function main(): Promise<void> {
   };
   for (const d of DOC_SEEDS) {
     const bytes = Buffer.from(d.text, "utf8");
+    // D-2 (Dec 7 fix round): processing is deterministic — the same
+    // text through the same local engine always yields the same jobs,
+    // results, status and notifications. Re-running it on every
+    // re-seed therefore wrote 8 more document.process audit events
+    // (+ a needs-review notification and 2 duplicate "Referral
+    // intake" instances for the finished referrals, whose start /
+    // advance events survive even though the duplicates are dropped
+    // below) per run — +19 audit events/run in all. A document that
+    // already has AI jobs is already processed: leave it, its
+    // versions and its jobs alone. Only a document with no jobs
+    // (fresh DB, or jobs deleted) goes through the full path. The
+    // referral section below still verifies + confirms any document
+    // that is not already verified. (If the local engine ever
+    // changes, seeded documents keep their old processing until the
+    // DB is re-created fresh — that is the intended trade-off; the
+    // seed's job is to reconcile, not to re-derive.)
+    const alreadyProcessed = await db.aiProcessingJob.count({ where: { organizationId: org.id, documentId: d.id } });
+    if (alreadyProcessed > 0) continue;
     // Re-run safe: drop this document's old versions + AI jobs, then
     // recreate them and re-process (the referral workflow instance is
     // kept — auto-start is idempotent per document).
@@ -451,7 +469,14 @@ async function main(): Promise<void> {
   ];
   for (const docId of REFERRAL_DOCS) {
     await verifyDocumentFields(docId);
-    await confirmDocument(db, adminCtx, docId);
+    // D-2 (Dec 7 fix round): with re-processing skipped for already
+    // processed documents, a re-seeded referral letter is already
+    // "verified" — confirmDocument throws on an already-confirmed
+    // document, so only confirm one that is not there yet.
+    const doc = await db.document.findUnique({ where: { id: docId }, select: { status: true } });
+    if (doc && doc.status !== "verified" && doc.status !== "filed") {
+      await confirmDocument(db, adminCtx, docId);
+    }
   }
 
   // Audit backfill (once-only) for seeded referral lifecycle events.
@@ -1153,14 +1178,14 @@ async function main(): Promise<void> {
   });
 
   // Notifications (pointers only — never health details in the body).
-  // Note: processing the vague LTC note above already notified the
-  // facility manager (1 notification), so the reconcile total is 4
-  // before the Phase 3 referral rows below (5 more: one per created
-  // referral that needs a task, plus the REF-1045 breach notice) and
-  // the Phase 4 LTC rows (2 more: the fall-flag review notice and
-  // the compiled-handover acknowledgement notice).
-  await db.notification.createMany({
-    data: [
+  // Note: processing the vague LTC note above notified the facility
+  // manager (1 notification) — but only on a fresh seed. On a re-seed
+  // the document is already processed (D-2 fix) and no notification
+  // is re-created, so the row is written here when it is missing; the
+  // reconcile total stays 11 either way. The row below is exactly
+  // what processDocument's notifyManagers writes for that document
+  // (warning to the LTC facility manager, pointer text, document link).
+  const notificationRows: Prisma.NotificationCreateManyInput[] = [
       { organizationId: org.id, userId: users["carestaff@maple-grove.demo"].id, kind: "action", text: "1 task needs attention in Unit 2B.", targetScreen: "/app/tasks" },
       { organizationId: org.id, userId: users["manager@maple-grove.demo"].id, kind: "warning", text: "1 task is escalated at Riverside Clinic.", targetScreen: "/app/tasks" },
       { organizationId: org.id, userId: users["reception@maple-grove.demo"].id, kind: "info", text: "2 tasks are open at Riverside Clinic.", targetScreen: "/app/tasks" },
@@ -1174,7 +1199,15 @@ async function main(): Promise<void> {
       // acknowledgement notice for the incoming shift.
       { organizationId: org.id, userId: users["manager@maple-grove.demo"].id, kind: "warning", text: "A flagged observation needs review at Maple Grove LTC.", targetScreen: "/app/ltc?status=needs-review", targetEntityId: "80000000-0000-0000-0000-000000000005" },
       { organizationId: org.id, userId: users["carestaff@maple-grove.demo"].id, kind: "action", text: "A shift handover is ready for acknowledgement at Maple Grove LTC.", targetScreen: "/app/ltc/handovers/90000000-0000-0000-0000-000000000002", targetEntityId: "90000000-0000-0000-0000-000000000002" },
-    ],
+    ];
+  const doc3Notice = await db.notification.findFirst({
+    where: { organizationId: org.id, targetEntityId: "20000000-0000-0000-0000-000000000003" },
+  });
+  if (!doc3Notice) {
+    notificationRows.push({ organizationId: org.id, userId: users["manager@maple-grove.demo"].id, kind: "warning", text: "A document needs review before it can be filed. Open Documents to see it.", targetScreen: "/app/documents/20000000-0000-0000-0000-000000000003", targetEntityId: "20000000-0000-0000-0000-000000000003" });
+  }
+  await db.notification.createMany({
+    data: notificationRows,
   });
 
 // ---- Phase 5 seed: integration simulators + HealthOS Voice.

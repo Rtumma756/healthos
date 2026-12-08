@@ -17,7 +17,8 @@ export function TaskForm({
   // work at, so the assignee list follows the chosen facility.
   people: { id: string; name: string; facilityIds: string[] }[];
   // Follow-up prefill (from a document / task / workflow / inbox
-  // message): the new task is created linked to that record.
+  // message / referral / observation): the new task is created
+  // linked to that record.
   initial?: {
     title?: string;
     facilityId?: string;

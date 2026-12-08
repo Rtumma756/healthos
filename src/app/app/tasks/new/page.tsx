@@ -32,13 +32,13 @@ export default async function NewTaskPage({
   const allowed = await facilityIdsFor(db, ctx);
   const params = (await searchParams) ?? {};
   // Follow-up prefill: ?relatedEntityType=document|task|workflow|
-  // communication|referral&relatedEntityId=<id>. The linked record
+  // communication|referral|observation&relatedEntityId=<id>. The linked record
   // must exist in this organisation and (for facility records) be in
   // scope — anything else is ignored and the form renders unlinked.
   let initial: { title: string; facilityId: string; module?: string; relatedEntityType: string; relatedEntityId: string; relatedLabel: string } | undefined;
   const linkType = params.relatedEntityType ?? "";
   const linkId = (params.relatedEntityId ?? "").trim();
-  if (["document", "task", "workflow", "communication", "referral"].includes(linkType) && linkId) {
+  if (["document", "task", "workflow", "communication", "referral", "observation"].includes(linkType) && linkId) {
     const orgId = ctx.user.organizationId;
     let found: { title: string; facilityId: string | null; label: string } | null = null;
     if (linkType === "document") {
@@ -51,6 +51,21 @@ export default async function NewTaskPage({
       });
       if (r && allowed.includes(r.facilityId)) {
         found = { title: r.referenceNo, facilityId: r.facilityId, label: `Referral ${r.referenceNo} — ${r.patientReference.displayName}` };
+      }
+    } else if (linkType === "observation") {
+      // D-1 (Dec 7 fix round): the observation-detail "Create
+      // follow-up task" link was silently unlinked — "observation"
+      // was missing from the allowlist above, so the form rendered
+      // with no facility, no "Linked to:", unscoped assignees, and
+      // the created task came out module='shared' with no link.
+      // Resolve it the way the referral branch does (facility +
+      // resident label, facility-scope check) with module "ltc".
+      const o = await db.ltcObservation.findFirst({
+        where: { id: linkId, organizationId: orgId },
+        select: { facilityId: true, residentReference: { select: { displayName: true } } },
+      });
+      if (o && allowed.includes(o.facilityId)) {
+        found = { title: `Observation — ${o.residentReference.displayName}`, facilityId: o.facilityId, label: `Observation — ${o.residentReference.displayName}` };
       }
     } else if (linkType === "task") {
       const t = await db.task.findFirst({ where: { id: linkId, organizationId: orgId }, select: { title: true, facilityId: true } });
@@ -66,7 +81,7 @@ export default async function NewTaskPage({
       initial = {
         title: (params.title ?? "").trim() || `Follow up: ${found.title}`,
         facilityId: found.facilityId ?? "",
-        module: linkType === "referral" ? "clinic" : undefined,
+        module: linkType === "referral" ? "clinic" : linkType === "observation" ? "ltc" : undefined,
         relatedEntityType: linkType,
         relatedEntityId: linkId,
         relatedLabel: found.label,
