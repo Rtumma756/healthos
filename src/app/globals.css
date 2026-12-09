@@ -3,6 +3,39 @@
 @import "../components/design-system/tokens-healthos.css";
 @import "../components/design-system/components.css";
 
+/* Hero-only dark theme (prefers-color-scheme). Scoped to .hos-hero so
+   the signed-in app — light-only today, it never adds .dark — is
+   untouched. Dark values mirror tokens-healthos.css (.dark) and the
+   shared tokens.css dark palette. The hero uses theme tokens only
+   (bg-surface, never bg-white) so these overrides apply. */
+@media (prefers-color-scheme: dark) {
+  .hos-hero {
+    /* Headings inherit `color` from <html> as a computed value, so the
+       --color-ink override alone cannot reach them — set it here. */
+    color: #e2e8f0;
+    --color-page: #0b1410;
+    --color-surface: #122019;
+    --color-muted-surface: #1a2b21;
+    --color-border: #2a3d31;
+    --color-ink: #e2e8f0;
+    --color-ink-2: #a7b3a9;
+    --color-ink-3: #7d8a80;
+    --color-accent: #5cc9b8;
+    --color-accent-dark: #7fd1c3;
+    --color-accent-tint: #0f2e2a;
+    --color-on-accent: #0b1f1b;
+    --color-good: #4ade80;
+    --color-good-bg: #14532d;
+    --color-warn: #fbbf24;
+    --color-warn-bg: #451a03;
+    --color-bad: #f87171;
+    --color-bad-bg: #450a0a;
+    --color-info: #93c5fd;
+    --color-info-bg: #1e3a5f;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.5);
+  }
+}
+
 /* QA D2: the audit chain-status pill carries a long unbroken string
    (BROKEN at <uuid> — reason) and .ds-pill is white-space: nowrap, so
    /app/audit overflowed at 390px. .ds-pill-wrap lets it wrap and break
@@ -25,6 +58,7 @@
   --color-accent-dark: #0b564e;
   --color-accent-contrast: #5cc9b8;
   --color-accent-tint: #e6f4f1;
+  --color-on-accent: #ffffff;
   --color-page: #f6f7f9;
   --color-surface: #ffffff;
   --color-muted-surface: #f2f4f7;
