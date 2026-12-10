@@ -101,9 +101,144 @@
   table.ds-table-stack td[data-label=""]::before { content: none; }
 }
 
+/* --- Shared buttons (Stage A, Dec 10, 2026): the ds-btn classes the
+ * new registry components (Dialog, ActionMenu, AiRecommendation,
+ * MonthCalendar) style themselves with. This is shared CSS, not a
+ * second Button component — the app-level PrimaryButton /
+ * SecondaryButton in src/components/ui.tsx are unchanged. --- */
+.ds-btn {
+  display: inline-flex; min-height: 40px; align-items: center; justify-content: center;
+  gap: .35rem; padding: .5rem 1rem; border-radius: var(--radius-button);
+  font-size: 14px; font-weight: 600; line-height: 1.4; cursor: pointer;
+  border: 1px solid transparent; text-decoration: none;
+}
+.ds-btn:disabled { cursor: not-allowed; opacity: .5; }
+.ds-btn:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+.ds-btn-primary { background: var(--brand-accent); color: #fff; }
+.ds-btn-primary:hover { background: var(--brand-accent-hover); }
+.ds-btn-secondary { background: var(--bg-surface); color: var(--text); border-color: var(--border); }
+.ds-btn-secondary:hover { background: var(--bg-muted); }
+.ds-btn-danger { background: var(--danger); color: #fff; }
+.ds-btn-danger:hover { background: #b91c1c; }
+
+/* --- Dialog / ConfirmDialog (Stage A) --- */
+.ds-dialog-overlay {
+  position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(11, 35, 72, .45);
+}
+.ds-dialog-panel {
+  background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-modal);
+  box-shadow: var(--shadow-modal); padding: 24px; width: 100%; max-width: 480px; max-height: 90vh; overflow: auto;
+  animation: ds-dialog-in var(--motion-base) var(--motion-ease) both;
+}
+@keyframes ds-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+.ds-dialog-panel:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+.ds-dialog-title { font-size: 18px; line-height: 1.3; font-weight: 700; color: var(--text); margin: 0 0 8px; }
+.ds-dialog-body { font-size: 15px; line-height: 1.5; color: var(--text); }
+.ds-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; flex-wrap: wrap; }
+
+/* --- Timeline (Stage A) --- */
+.ds-timeline { list-style: none; margin: 0; padding: 0; }
+.ds-timeline-empty { font-size: 13px; color: var(--text-secondary); }
+.ds-timeline-item { position: relative; display: flex; gap: 12px; padding: 0 0 16px 0; }
+.ds-timeline-item:last-child { padding-bottom: 0; }
+.ds-timeline-item::before {
+  content: ""; position: absolute; left: 5px; top: 16px; bottom: 0; width: 2px; background: var(--border);
+}
+.ds-timeline-item:last-child::before { display: none; }
+.ds-timeline-dot {
+  flex: 0 0 auto; width: 12px; height: 12px; margin-top: 4px; border-radius: var(--radius-pill);
+  background: var(--brand-accent); border: 2px solid var(--bg-surface); position: relative; z-index: 1;
+}
+.ds-timeline-dot-success { background: var(--success); }
+.ds-timeline-dot-warning { background: var(--warning-fill, #f59e0b); }
+.ds-timeline-dot-danger { background: var(--danger); }
+.ds-timeline-dot-info { background: var(--info); }
+.ds-timeline-dot-neutral { background: var(--text-secondary); }
+.ds-timeline-content { min-width: 0; flex: 1; }
+.ds-timeline-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ds-timeline-time { font-size: 12px; font-weight: 600; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ds-timeline-title { font-size: 15px; font-weight: 600; color: var(--text); margin-top: 2px; }
+.ds-timeline-detail { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+
+/* --- MonthCalendar (Stage A) --- */
+.ds-calendar { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 16px; }
+.ds-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.ds-cal-title { font-size: 15px; font-weight: 700; color: var(--text); margin: 0; }
+.ds-cal-nav { min-height: 32px; min-width: 32px; padding: 4px 10px; font-size: 18px; }
+.ds-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.ds-cal-weekday { font-size: 12px; font-weight: 600; color: var(--text-secondary); text-align: center; padding: 4px 0; }
+.ds-cal-day {
+  min-height: 40px; border-radius: var(--radius-button); border: 1px solid transparent;
+  background: transparent; color: var(--text); font-size: 14px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+}
+.ds-cal-day:hover { background: var(--bg-muted); }
+.ds-cal-day:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
+.ds-cal-day-blank { cursor: default; background: transparent; }
+.ds-cal-day-today { border-color: var(--brand-accent); }
+.ds-cal-day-selected { background: var(--brand-accent); color: #fff; font-weight: 700; }
+.ds-cal-day-selected:hover { background: var(--brand-accent-hover); }
+.ds-cal-marker { font-size: 11px; font-weight: 700; line-height: 1; color: var(--brand-accent); }
+.ds-cal-day-selected .ds-cal-marker { color: #fff; }
+
+/* --- Toast / ToastStack (Stage A) --- */
+.ds-toast-stack {
+  position: fixed; right: 16px; bottom: 16px; z-index: 110; display: flex; flex-direction: column; gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+}
+.ds-toast {
+  display: flex; align-items: flex-start; gap: 8px; padding: 12px 16px;
+  background: var(--bg-surface); border: 1px solid var(--border); border-left-width: 4px;
+  border-radius: var(--radius-card); box-shadow: var(--shadow-modal);
+  font-size: 14px; color: var(--text);
+  animation: ds-toast-in var(--motion-base) var(--motion-ease) both;
+}
+@keyframes ds-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.ds-toast-info { border-left-color: var(--info); }
+.ds-toast-success { border-left-color: var(--success); }
+.ds-toast-warning { border-left-color: var(--warning-fill, #f59e0b); }
+.ds-toast-danger { border-left-color: var(--danger); }
+.ds-toast-text { flex: 1; min-width: 0; }
+.ds-toast-body { display: block; margin-top: 2px; color: var(--text-secondary); }
+.ds-toast-dismiss {
+  flex: 0 0 auto; border: none; background: transparent; color: var(--text-secondary);
+  font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px;
+}
+.ds-toast-dismiss:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+
+/* --- AiRecommendation (Stage A) --- */
+.ds-ai-rec { padding: 16px; }
+.ds-ai-rec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ds-ai-rec-badge {
+  font-size: 12px; font-weight: 700; color: var(--brand-accent); background: var(--brand-accent-tint);
+  border: 1px solid var(--brand-accent-tint-border); border-radius: var(--radius-pill); padding: 2px 8px;
+}
+.ds-ai-rec-title { font-size: 15px; font-weight: 700; color: var(--text); margin: 0 0 4px; }
+.ds-ai-rec-summary { font-size: 14px; color: var(--text); margin: 0 0 4px; }
+.ds-ai-rec-rationale { font-size: 13px; color: var(--text-secondary); margin: 0 0 8px; }
+.ds-ai-rec-meta { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 0 0 12px; }
+.ds-ai-rec-decided { font-size: 13px; color: var(--text-secondary); margin: 0; }
+
+/* --- ActionMenu (Stage A) --- */
+.ds-menu { position: relative; display: inline-block; }
+.ds-menu-list {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 90; min-width: 200px; margin: 0; padding: 4px;
+  list-style: none; background: var(--bg-surface); border: 1px solid var(--border);
+  border-radius: var(--radius-card); box-shadow: var(--shadow-modal);
+}
+.ds-menu-item {
+  display: block; width: 100%; text-align: left; padding: 8px 12px; border: none; border-radius: var(--radius-button);
+  background: transparent; color: var(--text); font-size: 14px; cursor: pointer;
+}
+.ds-menu-item:hover { background: var(--bg-muted); }
+.ds-menu-item:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
+.ds-menu-item:disabled { cursor: not-allowed; opacity: .5; }
+.ds-menu-item-danger { color: var(--danger); }
+
 /* --- Reduced motion: EVERY animation off, values instant --- */
 @media (prefers-reduced-motion: reduce) {
-  .ds-skeleton, .ds-anim-item, .ds-bar-fill, .ds-spark-path, .ds-ring-fill, .ds-bridge-line { animation: none !important; transition: none !important; }
+  .ds-skeleton, .ds-anim-item, .ds-bar-fill, .ds-spark-path, .ds-ring-fill, .ds-bridge-line, .ds-dialog-panel, .ds-toast { animation: none !important; transition: none !important; }
   .ds-bar-fill, .ds-spark-path { transform: none; stroke-dashoffset: 0; }
   .ds-bridge-line { transform: scaleX(1); }
 }
@@ -112,7 +247,9 @@ html[data-reduce-motion="true"] .ds-anim-item,
 html[data-reduce-motion="true"] .ds-bar-fill,
 html[data-reduce-motion="true"] .ds-spark-path,
 html[data-reduce-motion="true"] .ds-ring-fill,
-html[data-reduce-motion="true"] .ds-bridge-line { animation: none !important; transition: none !important; }
+html[data-reduce-motion="true"] .ds-bridge-line,
+html[data-reduce-motion="true"] .ds-dialog-panel,
+html[data-reduce-motion="true"] .ds-toast { animation: none !important; transition: none !important; }
 html[data-reduce-motion="true"] .ds-bar-fill { transform: scaleX(1); }
 html[data-reduce-motion="true"] .ds-spark-path { stroke-dashoffset: 0; }
 html[data-reduce-motion="true"] .ds-bridge-line { transform: scaleX(1); }

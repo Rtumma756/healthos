@@ -1,7 +1,7 @@
 {
   "build": "phase1-initial",
   "designSystem": {
-    "registryVersion": "synced-2026-12-06",
+    "registryVersion": "synced-2026-12-10",
     "source": "~/workspace/design-system",
     "theme": "tokens-healthos.css"
   },

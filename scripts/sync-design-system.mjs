@@ -29,11 +29,13 @@ for (const f of files) {
   cpSync(src, join(outDir, f));
 }
 
-// Registry components (all 13) + barrel.
+// Registry components (all 19) + barrel.
 for (const entry of ["cn.ts", "use-reduced-motion.ts", "number-ticker.tsx",
   "animated-circular-progress.tsx", "animated-list.tsx", "kpi-card.tsx",
   "chart-card.tsx", "data-table.tsx", "status-pill.tsx", "skeleton.tsx",
-  "next-best-action.tsx", "sparkline.tsx", "bar-list.tsx", "index.ts"]) {
+  "next-best-action.tsx", "sparkline.tsx", "bar-list.tsx", "dialog.tsx",
+  "timeline.tsx", "calendar.tsx", "ai-recommendation.tsx", "toast.tsx",
+  "action-menu.tsx", "index.ts"]) {
   const src = join(registryDir, entry);
   if (!existsSync(src)) throw new Error(`Registry source missing: ${src}`);
   cpSync(src, join(outDir, entry));
@@ -49,4 +51,4 @@ const versionPath = join(appRoot, "VERSION.json");
 const version = JSON.parse(readFileSync(versionPath, "utf8"));
 version.designSystem.registryVersion = `synced-${stamp.syncedAt.slice(0, 10)}`;
 writeFileSync(versionPath, JSON.stringify(version, null, 2) + "\n");
-console.log(`Design system synced from ${dsRoot} (13 registry components + tokens).`);
+console.log(`Design system synced from ${dsRoot} (19 registry components + tokens).`);

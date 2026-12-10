@@ -1,14 +1,19 @@
-// Reduced-motion detection (proposal §5.3).
-// Three sources, in priority order:
+// Reduced-motion detection.
+// Two sources, in priority order:
 //   1. The user's manual setting: localStorage "indiainvest-reduce-motion"
 //      ("on" | "off" | absent = auto). The pilot app exposes it as a
 //      "Reduce motion" toggle in the top bar; other apps reuse the same key
 //      name pattern "<app>-reduce-motion" — the key is namespaced per app.
 //   2. prefers-reduced-motion (OS / browser setting).
-//   3. Low-end device detection: <= 4 logical cores, <= 4 GB device
-//      memory, or Save-Data on -> the reduced-motion path is the DEFAULT.
-//      The user can override it back on with the manual setting ("off").
-// The hook re-renders when any source changes (media-query change,
+// Deliberately NOT a source: device heuristics (core count, device
+// memory, Save-Data). Those classified ordinary 4-core desktops, cloud
+// browsers and most phones as "low-end" and silently replaced the 3D
+// character with the static SVG tier (AURI Phase 2 fix round, Dec 9,
+// 2026: the live Preview showed no canvas at all because the gate fired
+// on hardwareConcurrency <= 4 with no user preference set). Capability
+// is handled where it belongs: WebGL availability / context loss falls
+// back to the SVG tier, and DPR caps + pause-offscreen keep the canvas
+// cheap. The hook re-renders when any source changes (media-query change,
 // storage event, or the "ds:motion" custom event the toggle dispatches).
 "use client";
 
@@ -16,6 +21,12 @@ import { useEffect, useState } from "react";
 
 export const MOTION_STORAGE_KEY = "indiainvest-reduce-motion";
 
+/** Kept for compatibility (exported by components/design-system/index.ts).
+ *  No longer consulted by getReducedMotion: core/memory heuristics
+ *  misclassified ordinary devices and silently disabled the 3D tier
+ *  (AURI Phase 2 fix round, Dec 9, 2026). Do not reintroduce as a
+ *  reduced-motion source without a user-facing override that defaults
+ *  the character ON. */
 export function isLowEndDevice(): boolean {
   if (typeof navigator === "undefined") return false;
   const cores = typeof navigator.hardwareConcurrency === "number" ? navigator.hardwareConcurrency : 8;
@@ -37,14 +48,14 @@ function readStored(): "on" | "off" | null {
   }
 }
 
-/** True when the reduced-motion path must be used. Safe on the server (false). */
+/** True when the reduced-motion path must be used. Safe on the server (false).
+ *  Sources: the user's manual setting, then the OS media query. Nothing else. */
 export function getReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
   const stored = readStored();
   if (stored === "on") return true;
   if (stored === "off") return false;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return true;
-  return isLowEndDevice();
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 /** Apply the current preference to <html> as data-reduce-motion (CSS hook). */

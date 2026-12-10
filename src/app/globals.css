@@ -13,17 +13,24 @@
     /* Headings inherit `color` from <html> as a computed value, so the
        --color-ink override alone cannot reach them — set it here. */
     color: #e2e8f0;
-    --color-page: #0b1410;
-    --color-surface: #122019;
-    --color-muted-surface: #1a2b21;
-    --color-border: #2a3d31;
+    --color-page: #0b2348;
+    --color-surface: #123058;
+    --color-muted-surface: #1b3a66;
+    --color-border: #2a4a73;
     --color-ink: #e2e8f0;
     --color-ink-2: #a7b3a9;
     --color-ink-3: #7d8a80;
-    --color-accent: #5cc9b8;
-    --color-accent-dark: #7fd1c3;
-    --color-accent-tint: #0f2e2a;
-    --color-on-accent: #0b1f1b;
+    /* Blue on dark fails (0068F5 on 0b1410 is 3.83:1), so the dark hero
+       uses light blue #93c5fd as accent (10.38:1 on dark) with navy
+       text on accent fills (8.64:1). */
+    --color-accent: #93c5fd;
+    --color-accent-dark: #60a5fa;
+    --color-accent-tint: #0b2348;
+    --color-on-accent: #0b2348;
+    --color-navy: #e2e8f0;
+    --color-teal: #5eead4;
+    --color-mint: #14532d;
+    --color-warn-fill: #fbbf24;
     --color-good: #4ade80;
     --color-good-bg: #14532d;
     --color-warn: #fbbf24;
@@ -47,22 +54,31 @@
   max-width: 100%;
 }
 
-/* HealthOS design tokens — HEALTHOS.md §1–2.
-   Brand: deep clinical teal #0e6b62 (6.37:1 on white). One accent +
-   muted neutrals; status is NEVER colour alone (always a text label).
+/* HealthOS design tokens — HEALTHOS.md §1–2; Stage A redesign Dec 10, 2026
+   (docs/DESIGN-SYSTEM-MIGRATION/TOKEN-VERIFICATION.md).
+   Brand: primary blue #0068f5 (4.89:1 on white), deep navy #0b2348,
+   ice-blue secondary #eff7ff. Teal survives as a secondary accent
+   (fill-only #14b8a6; teal text #0b564e). One accent + muted neutrals;
+   status is NEVER colour alone (always a text label).
    Type scale: 15px body, H1 24px. Spacing: 4px base unit, layout in
    multiples of 8. No gradients, glass effects, neon or decorative
-   shadows. Every screen must pass the 5-second test. */
+   shadows — EXCEPT a very subtle ice-blue wash (#ffffff → #eff7ff) on
+   the hero only (brief §2 vs quality-bar "No gradients" adaptation;
+   all app surfaces stay flat). Every screen must pass the 5-second test. */
 @theme {
-  --color-accent: #0e6b62;
-  --color-accent-dark: #0b564e;
-  --color-accent-contrast: #5cc9b8;
-  --color-accent-tint: #e6f4f1;
+  --color-accent: #0068f5;
+  --color-accent-dark: #0057d2;
+  --color-accent-contrast: #93c5fd;
+  --color-accent-tint: #eff7ff;
   --color-on-accent: #ffffff;
-  --color-page: #f6f7f9;
+  --color-navy: #0b2348;
+  --color-teal: #14b8a6;
+  --color-mint: #dcfce7;
+  --color-warn-fill: #f59e0b;
+  --color-page: #ffffff;
   --color-surface: #ffffff;
-  --color-muted-surface: #f2f4f7;
-  --color-border: #d9dee6;
+  --color-muted-surface: #eff7ff;
+  --color-border: #dce7f2;
   --color-ink: #1a2233;
   --color-ink-2: #5b6577;
   --color-ink-3: #8a94a6;
@@ -70,7 +86,7 @@
   --color-good-bg: #e6f4ec;
   --color-warn: #8a5a00;
   --color-warn-bg: #fdf3d7;
-  --color-bad: #b42318;
+  --color-bad: #dc2626;
   --color-bad-bg: #fdecea;
   --color-info: #3d4b63;
   --color-info-bg: #eef1f6;
