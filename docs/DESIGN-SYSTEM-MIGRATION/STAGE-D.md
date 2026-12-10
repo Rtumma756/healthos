@@ -217,16 +217,22 @@ captured to a log file.
 ## 7. Preview deploy
 
 - Branch `redesign/design-system-migration` pushed to origin (commit
-  `ee427b68ed9b936a64a122f8340a218607b36ec1`). Main untouched, no merge.
+  `129a436fc501724565d782b167f8160c1b65f039`). Main untouched, no merge.
 - Vercel project `prj_gnz5OrzM41prXNtKpfTOWSza0Hcw` is Git-linked to
-  main, so the branch push should auto-create a Preview deployment.
-- Preview URL + deployment ID: TBD — to be filled in after the push
-  (list deployments via the Vercel CLI and match the branch commit;
-  do not guess the URL).
+  main, so the branch push auto-created a Preview deployment.
+- Preview deployment: **ID `dpl_5EBs4yyRWcUZ5cm7mS9Q37Sxf8dH`**, state
+  `READY`, URL **https://healthos-1p19h7xrh-rtumma756.vercel.app**
+  (commit `129a436…`, branch `redesign/design-system-migration`,
+  creator `rtumma756`). Inspector:
+  https://vercel.com/rtumma756/healthos/5EBs4yyRWcUZ5cm7mS9Q37Sxf8dH
+  Found via the Vercel connector `list_deployments` filtered by
+  project + branch + SHA — URL not guessed.
 - Smoke check (local prod build, port 3210): hero `200` and the served
   HTML contains "Less administration."; `/auth/signin` `200`;
   `/app` `307` → `/auth/signin` (signed-out redirect, as designed).
-  Preview smoke check: TBD after the deployment appears.
+- Smoke check (Preview, live): hero `200`, page contains
+  "Less administration."; `/auth/signin` `200`. Fetched with curl —
+  no live-browser UAT in this stage; the parent agent owns that step.
 
 ## 8. Still open / for independent QA
 
