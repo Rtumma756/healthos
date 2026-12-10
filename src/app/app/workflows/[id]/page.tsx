@@ -9,7 +9,8 @@ import { getDb } from "@/lib/db";
 import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
-import { StatusPill } from "@/components/design-system";
+import { StatusPill, Timeline } from "@/components/design-system";
+import { taskPill } from "@/components/task-pill";
 import { PersonCell } from "@/components/avatar";
 import { ActionForm } from "@/components/action-form";
 import { formatDateTime } from "@/lib/dates";
@@ -115,8 +116,8 @@ export default async function WorkflowDetailPage({ params }: { params: Promise<{
                   <div className="mt-2">
                     <ActionForm action={cancelWorkflowAction} submitLabel="Cancel workflow" pendingLabel="Cancelling…">
                       <input type="hidden" name="id" value={inst.id} />
-                      <label htmlFor="cancel-reason" className="mb-1 block text-xs font-semibold text-ink-2">Why is it cancelled?</label>
-                      <input id="cancel-reason" name="reason" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" placeholder="e.g. Referral withdrawn by the sender" />
+                      <label htmlFor="cancel-reason" className="hos-label">Why is it cancelled?</label>
+                      <input id="cancel-reason" name="reason" className="hos-field mb-2" placeholder="e.g. Referral withdrawn by the sender" />
                     </ActionForm>
                   </div>
                 </details>
@@ -134,17 +135,20 @@ export default async function WorkflowDetailPage({ params }: { params: Promise<{
           <Card className="p-4">
             <h2 className="text-h2">Linked records</h2>
             {linkedDoc ? (
-              <p className="mt-2 text-sm">
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                 Document: <Link href={`/app/documents/${linkedDoc.id}`} className="font-semibold text-accent">{linkedDoc.title}</Link>
-                {" · "}{linkedDoc.status}
+                {" · "}
+                <StatusPill variant={linkedDoc.status === "filed" || linkedDoc.status === "verified" ? "success" : linkedDoc.status === "extracted" || linkedDoc.status === "classified" ? "info" : "warning"}>
+                  {linkedDoc.status === "filed" ? "Filed" : linkedDoc.status === "verified" ? "Verified" : linkedDoc.status === "extracted" ? "Extracted" : linkedDoc.status === "classified" ? "Classified" : "Received"}
+                </StatusPill>
               </p>
             ) : (
               <p className="mt-2 text-sm text-ink-2">No document linked to this instance.</p>
             )}
             {linkedTasks.map((t) => (
-              <p key={t.id} className="mt-2 text-sm">
+              <p key={t.id} className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                 Task: <Link href={`/app/tasks/${t.id}`} className="font-semibold text-accent">{t.title}</Link>
-                {" · "}{t.assignee ? t.assignee.name : "Needs an owner"} · {t.status}
+                {" · "}{t.assignee ? t.assignee.name : "Needs an owner"} · {taskPill(t.status)}
               </p>
             ))}
             {linkedTasks.length === 0 ? <p className="mt-2 text-sm text-ink-2">No task linked yet — create one from the document or the inbox and this workflow moves on.</p> : null}
@@ -155,19 +159,23 @@ export default async function WorkflowDetailPage({ params }: { params: Promise<{
             {history.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No history yet.</p>
             ) : (
-              <ol className="mt-2 space-y-3">
-                {history.map((e) => (
-                  <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
-                    <p className="font-semibold">{e.action}</p>
-                    <p className="text-ink-2">
-                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {formatDateTime(e.createdAt)}
-                    </p>
-                    {e.after && typeof e.after === "object" && (e.after as { step?: string }).step ? (
-                      <p className="mt-0.5">Step: {(e.after as { step?: string }).step}</p>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <Timeline
+                  items={history.map((e) => ({
+                    id: e.id,
+                    time: formatDateTime(e.createdAt),
+                    title: e.action,
+                    detail: (
+                      <>
+                        {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"}
+                        {e.after && typeof e.after === "object" && (e.after as { step?: string }).step ? (
+                          <span className="block">Step: {(e.after as { step?: string }).step}</span>
+                        ) : null}
+                      </>
+                    ),
+                  }))}
+                />
+              </div>
             )}
           </Card>
         </div>

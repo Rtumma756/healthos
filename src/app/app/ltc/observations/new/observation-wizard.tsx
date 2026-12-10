@@ -121,7 +121,7 @@ export function ObservationWizard({
               setResidentId(e.target.value);
               setAssigneeId("");
             }}
-            className="mb-3 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+            className="mb-3 hos-field"
           >
             {residents.map((r) => (
               <option key={r.id} value={r.id}>
@@ -139,9 +139,7 @@ export function ObservationWizard({
                 type="button"
                 onClick={() => toggle(topics, t, setTopics)}
                 aria-pressed={topics.includes(t)}
-                className={`min-h-10 rounded-full border px-3 py-1.5 text-sm font-semibold ${
-                  topics.includes(t) ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"
-                }`}
+                className="hos-chip"
               >
                 {t}
               </button>
@@ -156,9 +154,7 @@ export function ObservationWizard({
                 type="button"
                 onClick={() => toggle(flags, f, setFlags)}
                 aria-pressed={flags.includes(f)}
-                className={`min-h-10 rounded-full border px-3 py-1.5 text-sm font-semibold ${
-                  flags.includes(f) ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"
-                }`}
+                className="hos-chip"
               >
                 {f}
               </button>
@@ -168,14 +164,14 @@ export function ObservationWizard({
             A fall flag means a Facility Manager must review this within 4 hours. Flags route to a person — they never diagnose or trigger a clinical action.
           </p>
 
-          <label htmlFor="wiz-note" className="mb-1 block text-xs font-semibold text-ink-2">What was noticed? (plain words)</label>
+          <label htmlFor="wiz-note" className="hos-label">What was noticed? (plain words)</label>
           <textarea
             id="wiz-note"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={4}
             placeholder="e.g. Ate about half of lunch, seemed tired afterwards"
-            className="w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+            className="hos-field"
           />
           <div className="mt-2">
             {dictation.supported ? (
@@ -187,7 +183,7 @@ export function ObservationWizard({
                     if (dictation.listening) dictation.stop();
                     else dictation.start();
                   }}
-                  className="inline-flex min-h-10 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
+                  className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
                 >
                   {dictation.listening ? "● Listening… tap to stop" : "🎙 Speak it instead"}
                 </button>
@@ -214,7 +210,7 @@ export function ObservationWizard({
               type="button"
               disabled={!canContinueStep1}
               onClick={() => setStep(2)}
-              className="inline-flex min-h-10 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
               Check it →
             </button>
@@ -248,14 +244,14 @@ export function ObservationWizard({
             <button
               type="button"
               onClick={() => setStep(3)}
-              className="inline-flex min-h-10 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               Looks right — continue →
             </button>
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="inline-flex min-h-10 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
             >
               ← Go back and edit
             </button>
@@ -272,20 +268,20 @@ export function ObservationWizard({
           </label>
           {followUp ? (
             <div className="mt-3">
-              <label htmlFor="wiz-title" className="mb-1 block text-xs font-semibold text-ink-2">Task</label>
+              <label htmlFor="wiz-title" className="hos-label">Task</label>
               <input
                 id="wiz-title"
                 value={followUpTitle}
                 onChange={(e) => setFollowUpTitle(e.target.value)}
                 placeholder={`e.g. Check ${resident?.displayName ?? "the resident"} every 2 hours`}
-                className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+                className="hos-field mb-2"
               />
-              <label htmlFor="wiz-assignee" className="mb-1 block text-xs font-semibold text-ink-2">Who owns it? (only people with access to {resident?.facilityName})</label>
+              <label htmlFor="wiz-assignee" className="hos-label">Who owns it? (only people with access to {resident?.facilityName})</label>
               <select
                 id="wiz-assignee"
                 value={assigneeId}
                 onChange={(e) => setAssigneeId(e.target.value)}
-                className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+                className="hos-field mb-2"
               >
                 <option value="">No one yet — assign later</option>
                 {assignees.map((a) => (
@@ -300,9 +296,7 @@ export function ObservationWizard({
                     type="button"
                     onClick={() => setHowSoon(h)}
                     aria-pressed={howSoon === h}
-                    className={`min-h-10 rounded-full border px-3 py-1.5 text-sm font-semibold ${
-                      howSoon === h ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"
-                    }`}
+                    className="hos-chip"
                   >
                     {h}
                   </button>
@@ -322,14 +316,14 @@ export function ObservationWizard({
             <button
               type="submit"
               disabled={pending}
-              className="inline-flex min-h-10 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
               {pending ? "Saving…" : "Save observation"}
             </button>
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="inline-flex min-h-10 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
             >
               ← Back
             </button>

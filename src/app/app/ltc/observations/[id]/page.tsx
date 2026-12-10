@@ -13,7 +13,8 @@ import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { Callout, Card, EmptyState, PageHeader, Stepper } from "@/components/ui";
-import { StatusPill } from "@/components/design-system";
+import { StatusPill, Timeline } from "@/components/design-system";
+import { taskPill } from "@/components/task-pill";
 import { Avatar, PersonCell } from "@/components/avatar";
 import { formatCalendarDate, formatDate, formatDateTime } from "@/lib/dates";
 import { ActionForm } from "@/components/action-form";
@@ -100,7 +101,7 @@ export default async function ObservationDetailPage({ params }: { params: Promis
                     <p className="mb-2 text-sm font-semibold">Topics</p>
                     <div className="mb-2 flex flex-wrap gap-2">
                       {OBSERVATION_TOPICS.map((t) => (
-                        <label key={t} className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-sm">
+                        <label key={t} className="hos-chip">
                           <input type="checkbox" name="topics" value={t} defaultChecked={observation.topics.includes(t)} /> {t}
                         </label>
                       ))}
@@ -108,17 +109,17 @@ export default async function ObservationDetailPage({ params }: { params: Promis
                     <p className="mb-2 text-sm font-semibold">Flags</p>
                     <div className="mb-2 flex flex-wrap gap-2">
                       {OBSERVATION_FLAGS.map((f) => (
-                        <label key={f} className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-sm">
+                        <label key={f} className="hos-chip">
                           <input type="checkbox" name="flags" value={f} defaultChecked={observation.flags.includes(f)} /> {f}
                         </label>
                       ))}
                     </div>
-                    <label htmlFor="edit-note" className="mb-1 block text-xs font-semibold text-ink-2">Note</label>
-                    <textarea id="edit-note" name="note" defaultValue={observation.note} rows={3} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                    <label htmlFor="edit-note" className="hos-label">Note</label>
+                    <textarea id="edit-note" name="note" defaultValue={observation.note} rows={3} className="hos-field mb-2" />
                     {observation.status === "reviewed" ? (
                       <>
-                        <label htmlFor="edit-reason" className="mb-1 block text-xs font-semibold text-ink-2">Why is this reviewed observation being changed? (required — kept with the new version)</label>
-                        <input id="edit-reason" name="editReason" placeholder="e.g. the note missed that lunch was half-eaten" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                        <label htmlFor="edit-reason" className="hos-label">Why is this reviewed observation being changed? (required — kept with the new version)</label>
+                        <input id="edit-reason" name="editReason" placeholder="e.g. the note missed that lunch was half-eaten" className="hos-field mb-2" />
                         <p className="mb-2 text-xs text-ink-2">A reviewed observation is never rewritten in place — this edit is kept as a new version and the original stays readable below.</p>
                       </>
                     ) : null}
@@ -149,22 +150,22 @@ export default async function ObservationDetailPage({ params }: { params: Promis
               <div className="mt-3">
                 <ActionForm action={reviewObservationAction} submitLabel="Save review" pendingLabel="Saving…">
                   <input type="hidden" name="id" value={observation.id} />
-                  <label htmlFor="rev-decision" className="mb-1 block text-xs font-semibold text-ink-2">What happens next?</label>
-                  <select id="rev-decision" name="decision" defaultValue="task" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm">
+                  <label htmlFor="rev-decision" className="hos-label">What happens next?</label>
+                  <select id="rev-decision" name="decision" defaultValue="task" className="hos-field mb-2">
                     {REVIEW_DECISIONS.map((d) => (
                       <option key={d} value={d}>
                         {d === "no-action" ? "No action needed" : d === "task" ? "Create a follow-up task" : "Escalate"}
                       </option>
                     ))}
                   </select>
-                  <label htmlFor="rev-level" className="mb-1 block text-xs font-semibold text-ink-2">Attention level</label>
-                  <select id="rev-level" name="attentionLevel" defaultValue={observation.attentionLevel} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm">
+                  <label htmlFor="rev-level" className="hos-label">Attention level</label>
+                  <select id="rev-level" name="attentionLevel" defaultValue={observation.attentionLevel} className="hos-field mb-2">
                     <option value="none">Routine</option>
                     <option value="watch">Watch</option>
                     <option value="escalated">Escalated</option>
                   </select>
-                  <label htmlFor="rev-note" className="mb-1 block text-xs font-semibold text-ink-2">Review note (required when no action is needed)</label>
-                  <input id="rev-note" name="reviewNote" placeholder="e.g. no follow-up needed — eating normally at dinner" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                  <label htmlFor="rev-note" className="hos-label">Review note (required when no action is needed)</label>
+                  <input id="rev-note" name="reviewNote" placeholder="e.g. no follow-up needed — eating normally at dinner" className="hos-field mb-2" />
                 </ActionForm>
               </div>
             ) : observation.status === "recorded" ? (
@@ -188,7 +189,7 @@ export default async function ObservationDetailPage({ params }: { params: Promis
                     <span>
                       <Link href={`/app/tasks/${t.id}`} className="font-semibold text-ink hover:text-accent">{t.title}</Link>
                       <span className="block text-xs text-ink-2">
-                        {t.assignee ? <PersonCell name={t.assignee.name} size={22} /> : "Needs an owner"} · {t.status}
+                        {t.assignee ? <PersonCell name={t.assignee.name} size={22} /> : "Needs an owner"} · {taskPill(t.status)}
                         {t.dueAt ? ` · due ${formatCalendarDate(t.dueAt)}` : ""}
                       </span>
                     </span>
@@ -243,8 +244,8 @@ export default async function ObservationDetailPage({ params }: { params: Promis
                   <div className="mt-3">
                     <ActionForm action={reopenObservationAction} submitLabel="Reopen this observation" pendingLabel="Reopening…">
                       <input type="hidden" name="id" value={observation.id} />
-                      <label htmlFor="reopen-reason" className="mb-1 block text-xs font-semibold text-ink-2">Why is it reopened?</label>
-                      <input id="reopen-reason" name="reason" placeholder="e.g. the follow-up needs to continue" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                      <label htmlFor="reopen-reason" className="hos-label">Why is it reopened?</label>
+                      <input id="reopen-reason" name="reason" placeholder="e.g. the follow-up needs to continue" className="hos-field mb-2" />
                     </ActionForm>
                   </div>
                 ) : (
@@ -272,9 +273,12 @@ export default async function ObservationDetailPage({ params }: { params: Promis
               </div>
             )}
             {workflow ? (
-              <p className="mt-3 text-sm text-ink-2">
+              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-2">
                 Workflow: <Link href={`/app/workflows/${workflow.id}`} className="font-semibold text-accent">{workflow.template.name}</Link>
-                {" · "}step {workflow.currentStep ?? "—"} · {workflow.status}
+                {" · "}step {workflow.currentStep ?? "—"} ·{" "}
+                <StatusPill variant={workflow.status === "completed" ? "success" : workflow.status === "cancelled" ? "neutral" : workflow.status === "waiting" ? "warning" : workflow.status === "failed" ? "danger" : "info"}>
+                  {workflow.status === "running" ? "Running" : workflow.status === "completed" ? "Completed" : workflow.status === "cancelled" ? "Cancelled" : workflow.status === "waiting" ? "Waiting" : workflow.status === "failed" ? "Failed" : workflow.status}
+                </StatusPill>
               </p>
             ) : null}
           </Card>
@@ -284,14 +288,16 @@ export default async function ObservationDetailPage({ params }: { params: Promis
             {timeline.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No history yet.</p>
             ) : (
-              <ol className="mt-2 space-y-3">
-                {timeline.map((e, i) => (
-                  <li key={`${e.kind}-${i}`} className="border-l-2 border-accent pl-3 text-sm">
-                    <p className="font-semibold">{e.label}</p>
-                    <p className="text-ink-2">{e.by} · {formatDateTime(e.at)}</p>
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <Timeline
+                  items={timeline.map((e, i) => ({
+                    id: `${e.kind}-${i}`,
+                    time: formatDateTime(e.at),
+                    title: e.label,
+                    detail: e.by,
+                  }))}
+                />
+              </div>
             )}
             <p className="mt-3 text-sm">
               <Link href="/app/audit" className="font-semibold text-accent">See the full audit log →</Link>

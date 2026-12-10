@@ -13,7 +13,8 @@ import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
-import { StatusPill } from "@/components/design-system";
+import { StatusPill, Timeline } from "@/components/design-system";
+import { taskPill } from "@/components/task-pill";
 import { Avatar, PersonCell } from "@/components/avatar";
 import { formatCalendarDate, formatDateTime } from "@/lib/dates";
 import { ActionForm } from "@/components/action-form";
@@ -34,6 +35,18 @@ function statusPill(status: string) {
   if (status === "signed") return <StatusPill variant="success">Signed</StatusPill>;
   if (status === "compiled") return <StatusPill variant="info">Compiled</StatusPill>;
   return <StatusPill variant="neutral">Draft</StatusPill>;
+}
+
+function attentionPill(level: string) {
+  if (level === "escalated") return <StatusPill variant="danger">Escalated</StatusPill>;
+  if (level === "watch") return <StatusPill variant="warning">Watch</StatusPill>;
+  return <StatusPill variant="neutral">Routine</StatusPill>;
+}
+
+function observationPill(status: string) {
+  if (status === "closed") return <StatusPill variant="success">Closed</StatusPill>;
+  if (status === "reviewed") return <StatusPill variant="info">Reviewed</StatusPill>;
+  return <StatusPill variant="warning">Needs review</StatusPill>;
 }
 
 export default async function HandoverDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -120,7 +133,7 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
                       {o.residentReference.displayName}{o.residentReference.roomLabel ? ` (${o.residentReference.roomLabel})` : ""}
                     </Link>
                     <span className="block text-xs text-ink-2">
-                      {o.flags.join(", ") || "flagged"} · recorded {formatDateTime(o.recordedAt)} · {o.status}
+                      {o.flags.join(", ") || "flagged"} · recorded {formatDateTime(o.recordedAt)} · {observationPill(o.status)}
                     </span>
                   </li>
                 ))}
@@ -141,7 +154,7 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
                         {o.residentReference.displayName}{o.residentReference.roomLabel ? ` (${o.residentReference.roomLabel})` : ""}
                       </Link>
                       <span className="block text-xs text-ink-2">
-                        {o.attentionLevel === "escalated" ? "Escalated" : "Watch"} · {o.topics.join(" · ") || "—"} · {o.flags.join(", ") || "no flags"}
+                        {attentionPill(o.attentionLevel)} · {o.topics.join(" · ") || "—"} · {o.flags.join(", ") || "no flags"}
                       </span>
                     </span>
                     <Avatar name={o.residentReference.displayName} size={28} />
@@ -162,7 +175,7 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
                     <span>
                       <Link href={`/app/tasks/${t.id}`} className="font-semibold text-ink hover:text-accent">{t.title}</Link>
                       <span className="block text-xs text-ink-2">
-                        {t.assignee ? <PersonCell name={t.assignee.name} size={22} /> : "Needs an owner"} · {t.status}
+                        {t.assignee ? <PersonCell name={t.assignee.name} size={22} /> : "Needs an owner"} · {taskPill(t.status)}
                         {t.dueAt ? ` · due ${formatCalendarDate(t.dueAt)}` : ""}
                       </span>
                     </span>
@@ -237,7 +250,7 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
                     <button
                       type="button"
                       disabled
-                      className="inline-flex min-h-10 cursor-not-allowed items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white opacity-50"
+                      className="inline-flex min-h-11 cursor-not-allowed items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white opacity-50"
                     >
                       Sign as incoming shift
                     </button>
@@ -259,8 +272,8 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
                 <div className="mt-3">
                   <ActionForm action={recordHandoverCorrectionAction} submitLabel="Record correction" pendingLabel="Recording…">
                     <input type="hidden" name="id" value={handover.id} />
-                    <label htmlFor="corr-resident" className="mb-1 block text-xs font-semibold text-ink-2">Resident</label>
-                    <select id="corr-resident" name="residentReferenceId" defaultValue={residents[0]?.id ?? ""} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm">
+                    <label htmlFor="corr-resident" className="hos-label">Resident</label>
+                    <select id="corr-resident" name="residentReferenceId" defaultValue={residents[0]?.id ?? ""} className="hos-field mb-2">
                       {residents.map((r) => (
                         <option key={r.id} value={r.id}>{r.displayName}{r.roomLabel ? ` — ${r.roomLabel}` : ""}</option>
                       ))}
@@ -268,7 +281,7 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
                     <p className="mb-1 text-xs font-semibold text-ink-2">Topics (optional)</p>
                     <div className="mb-2 flex flex-wrap gap-2">
                       {OBSERVATION_TOPICS.map((t) => (
-                        <label key={t} className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-sm">
+                        <label key={t} className="hos-chip">
                           <input type="checkbox" name="topics" value={t} /> {t}
                         </label>
                       ))}
@@ -276,13 +289,13 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
                     <p className="mb-1 text-xs font-semibold text-ink-2">Flags (optional)</p>
                     <div className="mb-2 flex flex-wrap gap-2">
                       {OBSERVATION_FLAGS.map((f) => (
-                        <label key={f} className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1.5 text-sm">
+                        <label key={f} className="hos-chip">
                           <input type="checkbox" name="flags" value={f} /> {f}
                         </label>
                       ))}
                     </div>
-                    <label htmlFor="corr-note" className="mb-1 block text-xs font-semibold text-ink-2">What is the correction?</label>
-                    <textarea id="corr-note" name="note" rows={3} placeholder="e.g. the escalations list missed Harold Bennett's fall — see the new observation" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                    <label htmlFor="corr-note" className="hos-label">What is the correction?</label>
+                    <textarea id="corr-note" name="note" rows={3} placeholder="e.g. the escalations list missed Harold Bennett's fall — see the new observation" className="hos-field mb-2" />
                   </ActionForm>
                 </div>
               </details>
@@ -294,14 +307,16 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
             {history.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No history yet.</p>
             ) : (
-              <ol className="mt-2 space-y-3">
-                {history.map((e) => (
-                  <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
-                    <p className="font-semibold">{e.action}</p>
-                    <p className="text-ink-2">{e.actor?.name ?? "System"} · {formatDateTime(e.createdAt)}</p>
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <Timeline
+                  items={history.map((e) => ({
+                    id: e.id,
+                    time: formatDateTime(e.createdAt),
+                    title: e.action,
+                    detail: e.actor?.name ?? "System",
+                  }))}
+                />
+              </div>
             )}
             <p className="mt-3 text-sm">
               <Link href="/app/audit" className="font-semibold text-accent">See the full audit log →</Link>

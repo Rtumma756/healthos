@@ -105,7 +105,7 @@ export default async function WorkflowsPage({
           canCreate ? (
             <Link
               href="/app/workflows/new"
-              className="inline-flex min-h-10 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               + New template
             </Link>
@@ -135,8 +135,8 @@ export default async function WorkflowsPage({
                       <div className="mt-2">
                         <ActionForm action={startWorkflowAction} submitLabel="Start an instance" pendingLabel="Starting…">
                           <input type="hidden" name="templateId" value={t.id} />
-                          <label htmlFor={`wf-fac-${t.id}`} className="mb-1 block text-xs font-semibold text-ink-2">Facility (optional)</label>
-                          <select id={`wf-fac-${t.id}`} name="facilityId" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" defaultValue="">
+                          <label htmlFor={`wf-fac-${t.id}`} className="hos-label">Facility (optional)</label>
+                          <select id={`wf-fac-${t.id}`} name="facilityId" className="hos-field mb-2" defaultValue="">
                             <option value="">Organisation-wide</option>
                             {facilities.map((f) => (
                               <option key={f.id} value={f.id}>{f.name}</option>

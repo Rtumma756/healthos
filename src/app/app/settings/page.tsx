@@ -57,11 +57,12 @@ export default async function SettingsPage() {
         </p>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
+            <caption className="sr-only">Capability matrix — which actions each role may perform on each resource. A blank cell means no access.</caption>
             <thead>
               <tr className="border-b border-border text-left text-ink-3">
-                <th className="py-2 pr-2 font-semibold">Role</th>
+                <th scope="col" className="py-2 pr-2 font-semibold">Role</th>
                 {RESOURCES.map((r) => (
-                  <th key={r} className="py-2 pr-2 font-semibold">{r}</th>
+                  <th key={r} scope="col" className="py-2 pr-2 font-semibold">{r}</th>
                 ))}
               </tr>
             </thead>
@@ -70,7 +71,7 @@ export default async function SettingsPage() {
                 const perms = ROLE_PERMISSION_MATRIX[role];
                 return (
                   <tr key={role} className="border-b border-border last:border-0">
-                    <td className="py-2 pr-2 font-semibold">{role}</td>
+                    <th scope="row" className="py-2 pr-2 text-left font-semibold">{role}</th>
                     {RESOURCES.map((r) => {
                       const actions = perms.filter((p) => p.resource === r).map((p) => p.action);
                       return (

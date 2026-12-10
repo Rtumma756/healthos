@@ -10,7 +10,8 @@ import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { Callout, Card, EmptyState, PageHeader } from "@/components/ui";
-import { StatusPill } from "@/components/design-system";
+import { StatusPill, Timeline } from "@/components/design-system";
+import { taskPill } from "@/components/task-pill";
 import { ActionForm } from "@/components/action-form";
 import { formatDateTime } from "@/lib/dates";
 import { getVoiceCallDetail } from "@/lib/services/voice";
@@ -35,6 +36,17 @@ function directionLabel(direction: string) {
   if (direction === "inbound") return "Inbound";
   if (direction === "outbound") return "Outbound";
   return "Voice message";
+}
+
+/** Extracted-field review state (schema: extracted | verified |
+ * corrected | rejected). Extracted is dashed in spirit — a pill
+ * here, since the field list has no border treatment; the human
+ * review gate is the same. */
+function fieldPill(status: string) {
+  if (status === "verified") return <StatusPill variant="success">Verified</StatusPill>;
+  if (status === "corrected") return <StatusPill variant="info">Corrected</StatusPill>;
+  if (status === "rejected") return <StatusPill variant="danger">Rejected</StatusPill>;
+  return <StatusPill variant="warning">Extracted — needs review</StatusPill>;
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -147,7 +159,11 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
                 {call.extractedData.map((f) => (
                   <div key={f.id}>
                     <dt className="text-ink-2">{FIELD_LABELS[f.fieldName] ?? f.fieldName}</dt>
-                    <dd className="font-semibold">{String(f.fieldValue)} <span className="font-normal text-ink-2">({Math.round((f.confidence ?? 0) * 100)}% confident · {f.status})</span></dd>
+                    <dd className="flex flex-wrap items-center gap-2 font-semibold">
+                      {String(f.fieldValue)}{" "}
+                      <span className="font-normal text-ink-2">({Math.round((f.confidence ?? 0) * 100)}% confident)</span>
+                      {fieldPill(f.status)}
+                    </dd>
                   </div>
                 ))}
                 <div><dt className="text-ink-2">Intent</dt><dd className="font-semibold">{outcome.intent}</dd></div>
@@ -175,7 +191,7 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
                             id="correction_preferred_time"
                             name="correction_preferred_time"
                             defaultValue={String(call.extractedData.find((f) => f.fieldName === "preferred_time")?.fieldValue ?? "")}
-                            className="min-h-10 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+                            className="hos-field"
                           />
                         </div>
                       </ActionForm>
@@ -187,7 +203,7 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
                           id="reject-reason"
                           name="reason"
                           placeholder="Why is this draft wrong?"
-                          className="mb-3 min-h-10 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+                          className="hos-field mb-3"
                         />
                       </ActionForm>
                     </div>
@@ -229,7 +245,7 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
                     id="transfer-target"
                     name="target"
                     placeholder="e.g. Reception desk"
-                    className="mb-3 min-h-10 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+                    className="hos-field mb-3"
                   />
                 </ActionForm>
               </div>
@@ -260,9 +276,10 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
             ) : (
               <ul className="mt-2 space-y-2 text-sm">
                 {linkedTasks.map((t) => (
-                  <li key={t.id} className="border-t border-border pt-2">
+                  <li key={t.id} className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
                     <Link href={`/app/tasks/${t.id}`} className="font-semibold text-accent">{t.title}</Link>
-                    <span className="text-ink-2"> · {t.status}{t.assignee ? ` · ${t.assignee.name}` : ""}</span>
+                    {taskPill(t.status)}
+                    <span className="text-ink-2">{t.assignee ? ` · ${t.assignee.name}` : ""}</span>
                   </li>
                 ))}
               </ul>
@@ -279,14 +296,16 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
             {history.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No audit events for this call.</p>
             ) : (
-              <ul className="mt-2 space-y-2 text-sm">
-                {history.map((event) => (
-                  <li key={event.id} className="border-t border-border pt-2">
-                    <span className="font-semibold">{event.action}</span>{" "}
-                    <span className="text-ink-2">· {event.actor?.name ?? "System"} · {formatDateTime(event.createdAt)}</span>
-                  </li>
-                ))}
-              </ul>
+              <div className="mt-3">
+                <Timeline
+                  items={history.map((event) => ({
+                    id: event.id,
+                    time: formatDateTime(event.createdAt),
+                    title: event.action,
+                    detail: event.actor?.name ?? "System",
+                  }))}
+                />
+              </div>
             )}
           </Card>
         </div>

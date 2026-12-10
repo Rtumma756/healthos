@@ -10,6 +10,7 @@ import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
+import { Timeline } from "@/components/design-system";
 import { PersonCell } from "@/components/avatar";
 import { formatCalendarDate, formatDateTime } from "@/lib/dates";
 import { clinicReportFigures } from "@/lib/services/referrals";
@@ -21,10 +22,10 @@ export const dynamic = "force-dynamic";
 
 function Figure({ label, value, href, hint }: { label: string; value: string; href: string; hint?: string }) {
   return (
-    <Link href={href} className="block rounded-lg border border-border bg-white p-4 shadow-card hover:border-accent">
-      <p className="text-sm text-ink-2">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-ink">{value}</p>
-      {hint ? <p className="mt-1 text-xs text-ink-2">{hint}</p> : null}
+    <Link href={href} aria-label={`${label}: ${value}`} className="ds-card block p-4 hover:border-accent focus-visible:outline-2 focus-visible:outline-accent">
+      <p className="ds-kpi-label">{label}</p>
+      <p className="ds-kpi-figure mt-1 text-navy">{value}</p>
+      {hint ? <p className="ds-asof mt-1">{hint}</p> : null}
       <p className="mt-2 text-sm font-semibold text-accent">See the list →</p>
     </Link>
   );
@@ -68,12 +69,14 @@ export default async function ReportsPage({
       <div className="mb-4 flex gap-2" role="tablist" aria-label="Module">
         <Link
           href="/app/reports?module=clinic&period=month"
+          aria-current={module === "clinic" ? "page" : undefined}
           className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${module === "clinic" ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
         >
           Clinic
         </Link>
         <Link
           href="/app/reports?module=ltc&period=month"
+          aria-current={module === "ltc" ? "page" : undefined}
           className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${module === "ltc" ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
         >
           LTC
@@ -88,6 +91,7 @@ export default async function ReportsPage({
           <Link
             key={value}
             href={`/app/reports?module=${module}&period=${value}`}
+            aria-current={period === value ? "page" : undefined}
             className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${period === value ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
           >
             {label}
@@ -219,17 +223,27 @@ export default async function ReportsPage({
             {figures.followUpRows.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No follow-ups recorded in this period.</p>
             ) : (
-              <ol className="mt-3 space-y-3">
-                {figures.followUpRows.map((f) => (
-                  <li key={f.id} className="border-l-2 border-accent pl-3 text-sm">
-                    <p className="font-semibold">
-                      {f.type} · <Link href={`/app/clinics/referrals/${f.referralId}`} className="text-accent">{f.referenceNo}</Link>
-                    </p>
-                    <p>{f.note}</p>
-                    <p className="text-ink-2"><PersonCell name={f.recordedByName} size={22} /> · {formatDateTime(f.at)}</p>
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <Timeline
+                  items={figures.followUpRows.map((f) => ({
+                    id: f.id,
+                    time: formatDateTime(f.at),
+                    title: (
+                      <>
+                        {f.type} · <Link href={`/app/clinics/referrals/${f.referralId}`} className="text-accent">{f.referenceNo}</Link>
+                      </>
+                    ),
+                    detail: (
+                      <>
+                        {f.note}
+                        <span className="block">
+                          <PersonCell name={f.recordedByName} size={22} />
+                        </span>
+                      </>
+                    ),
+                  }))}
+                />
+              </div>
             )}
           </Card>
         </div>

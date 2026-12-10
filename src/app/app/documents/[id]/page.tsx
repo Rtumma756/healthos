@@ -11,7 +11,8 @@ import { getDb } from "@/lib/db";
 import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { Callout, Card, EmptyState, PageHeader } from "@/components/ui";
-import { StatusPill } from "@/components/design-system";
+import { StatusPill, Timeline } from "@/components/design-system";
+import { taskPill } from "@/components/task-pill";
 import { PersonCell } from "@/components/avatar";
 import { durationLabel } from "@/lib/format";
 import { formatDate, formatDateTime } from "@/lib/dates";
@@ -31,6 +32,22 @@ function statusPill(status: string) {
   if (status === "extracted") return <StatusPill variant="info">Extracted</StatusPill>;
   if (status === "classified") return <StatusPill variant="info">Classified</StatusPill>;
   return <StatusPill variant="warning">Received</StatusPill>;
+}
+
+function aiJobPill(status: string) {
+  if (status === "succeeded") return <StatusPill variant="success">Succeeded</StatusPill>;
+  if (status === "failed") return <StatusPill variant="danger">Failed</StatusPill>;
+  if (status === "needs-review") return <StatusPill variant="warning">Needs review</StatusPill>;
+  if (status === "running") return <StatusPill variant="info">Running</StatusPill>;
+  return <StatusPill variant="neutral">{status}</StatusPill>;
+}
+
+function workflowPill(status: string) {
+  if (status === "completed") return <StatusPill variant="success">Completed</StatusPill>;
+  if (status === "cancelled") return <StatusPill variant="neutral">Cancelled</StatusPill>;
+  if (status === "waiting") return <StatusPill variant="warning">Waiting</StatusPill>;
+  if (status === "failed") return <StatusPill variant="danger">Failed</StatusPill>;
+  return <StatusPill variant="info">Running</StatusPill>;
 }
 
 export default async function DocumentDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -197,14 +214,14 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
                       <ActionForm action={reviewAiResultAction} submitLabel="Verify this field" pendingLabel="Verifying…">
                         <input type="hidden" name="resultId" value={extractionResult.id} />
                         <input type="hidden" name="fieldKey" value={f.key} />
-                        <label htmlFor={`field-${f.key}`} className="mb-1 block text-xs font-semibold text-ink-2">
+                        <label htmlFor={`field-${f.key}`} className="hos-label">
                           Correct the value if needed, then verify
                         </label>
                         <input
                           id={`field-${f.key}`}
                           name="value"
                           defaultValue={f.value}
-                          className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+                          className="hos-field mb-2"
                         />
                       </ActionForm>
                     </div>
@@ -242,15 +259,15 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
             <Card className="p-4">
               <h2 className="text-h2">Linked work</h2>
               {myWorkflows.map((w) => (
-                <p key={w.id} className="mt-2 text-sm">
+                <p key={w.id} className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                   Workflow: <Link href={`/app/workflows/${w.id}`} className="font-semibold text-accent">{w.template.name}</Link>
-                  {" · "}step {w.currentStep ?? "—"} · {w.status}
+                  {" · "}step {w.currentStep ?? "—"} · {workflowPill(w.status)}
                 </p>
               ))}
               {linkedTasks.map((t) => (
-                <p key={t.id} className="mt-2 text-sm">
+                <p key={t.id} className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                   Task: <Link href={`/app/tasks/${t.id}`} className="font-semibold text-accent">{t.title}</Link>
-                  {" · "}{t.assignee ? t.assignee.name : "Needs an owner"} · {t.status}
+                  {" · "}{t.assignee ? t.assignee.name : "Needs an owner"} · {taskPill(t.status)}
                 </p>
               ))}
               {existingReferral ? (
@@ -278,23 +295,23 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
                     <div className="mt-3">
                       <ActionForm action={createReferralAction} submitLabel="Create referral record" pendingLabel="Creating…">
                         <input type="hidden" name="documentId" value={doc.id} />
-                        <label htmlFor="ref-patient" className="mb-1 block text-xs font-semibold text-ink-2">Patient</label>
-                        <input id="ref-patient" name="patientName" defaultValue={fieldByKey("patient")?.correctedValue ?? fieldByKey("patient")?.value ?? ""} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                        <label htmlFor="ref-referredTo" className="mb-1 block text-xs font-semibold text-ink-2">Referred to (specialist + specialty)</label>
-                        <input id="ref-referredTo" name="referredTo" defaultValue={fieldByKey("referredTo")?.correctedValue ?? fieldByKey("referredTo")?.value ?? ""} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                        <label htmlFor="ref-physician" className="mb-1 block text-xs font-semibold text-ink-2">Referring physician</label>
-                        <input id="ref-physician" name="referringPhysician" defaultValue={fieldByKey("physician")?.correctedValue ?? fieldByKey("physician")?.value ?? ""} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                        <label htmlFor="ref-reason" className="mb-1 block text-xs font-semibold text-ink-2">Reason</label>
-                        <input id="ref-reason" name="reason" placeholder="Short reason from the letter" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                        <label htmlFor="ref-urgency" className="mb-1 block text-xs font-semibold text-ink-2">Urgency</label>
-                        <select id="ref-urgency" name="urgency" defaultValue="routine" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm">
+                        <label htmlFor="ref-patient" className="hos-label">Patient</label>
+                        <input id="ref-patient" name="patientName" defaultValue={fieldByKey("patient")?.correctedValue ?? fieldByKey("patient")?.value ?? ""} className="hos-field mb-2" />
+                        <label htmlFor="ref-referredTo" className="hos-label">Referred to (specialist + specialty)</label>
+                        <input id="ref-referredTo" name="referredTo" defaultValue={fieldByKey("referredTo")?.correctedValue ?? fieldByKey("referredTo")?.value ?? ""} className="hos-field mb-2" />
+                        <label htmlFor="ref-physician" className="hos-label">Referring physician</label>
+                        <input id="ref-physician" name="referringPhysician" defaultValue={fieldByKey("physician")?.correctedValue ?? fieldByKey("physician")?.value ?? ""} className="hos-field mb-2" />
+                        <label htmlFor="ref-reason" className="hos-label">Reason</label>
+                        <input id="ref-reason" name="reason" placeholder="Short reason from the letter" className="hos-field mb-2" />
+                        <label htmlFor="ref-urgency" className="hos-label">Urgency</label>
+                        <select id="ref-urgency" name="urgency" defaultValue="routine" className="hos-field mb-2">
                           <option value="routine">Routine — within 14 days</option>
                           <option value="urgent">Urgent — within 2 days</option>
                         </select>
-                        <label htmlFor="ref-date" className="mb-1 block text-xs font-semibold text-ink-2">Referral date (on the letter)</label>
-                        <input id="ref-date" name="referralDate" defaultValue={letterDate} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                        <label htmlFor="ref-no" className="mb-1 block text-xs font-semibold text-ink-2">Reference number</label>
-                        <input id="ref-no" name="referenceNo" defaultValue={letterReference} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                        <label htmlFor="ref-date" className="hos-label">Referral date (on the letter)</label>
+                        <input id="ref-date" name="referralDate" defaultValue={letterDate} className="hos-field mb-2" />
+                        <label htmlFor="ref-no" className="hos-label">Reference number</label>
+                        <input id="ref-no" name="referenceNo" defaultValue={letterReference} className="hos-field mb-2" />
                         <p className="text-xs text-ink-2">Blank reference number gets a generated one (REF-&lt;year&gt;-&lt;number&gt;). A number already used in this organisation is refused.</p>
                       </ActionForm>
                     </div>
@@ -340,15 +357,15 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
                     name="module"
                     value={doc.facility?.kind === "clinic" ? "clinic" : doc.facility?.kind === "ltc" ? "ltc" : "shared"}
                   />
-                  <label htmlFor="followup-title" className="mb-1 block text-xs font-semibold text-ink-2">Title</label>
+                  <label htmlFor="followup-title" className="hos-label">Title</label>
                   <input
                     id="followup-title"
                     name="title"
                     defaultValue={`Follow up: ${doc.title}`}
-                    className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm"
+                    className="hos-field mb-2"
                   />
-                  <label htmlFor="followup-assignee" className="mb-1 block text-xs font-semibold text-ink-2">Assign to (optional)</label>
-                  <select id="followup-assignee" name="assigneeId" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" defaultValue="">
+                  <label htmlFor="followup-assignee" className="hos-label">Assign to (optional)</label>
+                  <select id="followup-assignee" name="assigneeId" className="hos-field mb-2" defaultValue="">
                     <option value="">Needs an owner</option>
                     {followUpPeople.map((p) => (
                       <option key={p.id} value={p.id}>{p.name}</option>
@@ -370,16 +387,16 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
             {history.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No history yet.</p>
             ) : (
-              <ol className="mt-2 space-y-3">
-                {history.map((e) => (
-                  <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
-                    <p className="font-semibold">{e.action}</p>
-                    <p className="text-ink-2">
-                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {formatDateTime(e.createdAt)}
-                    </p>
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <Timeline
+                  items={history.map((e) => ({
+                    id: e.id,
+                    time: formatDateTime(e.createdAt),
+                    title: e.action,
+                    detail: e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System",
+                  }))}
+                />
+              </div>
             )}
             <p className="mt-3 text-sm">
               <Link href="/app/audit" className="font-semibold text-accent">See the full audit log →</Link>
@@ -420,10 +437,10 @@ export default async function DocumentDetailPage({ params }: { params: Promise<{
                     <span className="text-ink-2">No processing jobs yet.</span>
                   ) : (
                     doc.aiJobs.map((j) => (
-                      <p key={j.id}>
-                        {j.kind} · {j.status}
+                      <p key={j.id} className="flex flex-wrap items-center gap-2">
+                        {j.kind} · {aiJobPill(j.status)}
                         {j.results[0]?.confidence != null ? ` · ${Math.round(j.results[0].confidence * 100)}% confident` : ""}
-                        <span className="block text-xs text-ink-2">Model: {j.modelId ?? "—"} ({j.provider ?? "—"})</span>
+                        <span className="block w-full text-xs text-ink-2">Model: {j.modelId ?? "—"} ({j.provider ?? "—"})</span>
                       </p>
                     ))
                   )}

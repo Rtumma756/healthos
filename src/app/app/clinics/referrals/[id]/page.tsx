@@ -12,7 +12,8 @@ import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { Callout, Card, EmptyState, PageHeader, Stepper } from "@/components/ui";
-import { StatusPill } from "@/components/design-system";
+import { StatusPill, Timeline } from "@/components/design-system";
+import { taskPill } from "@/components/task-pill";
 import { Avatar, PersonCell } from "@/components/avatar";
 import { formatCalendarDate, formatDate, formatDateTime } from "@/lib/dates";
 import { ActionForm } from "@/components/action-form";
@@ -35,6 +36,21 @@ function statusPill(status: string) {
   if (status === "completed") return <StatusPill variant="success">Completed</StatusPill>;
   if (status === "cancelled") return <StatusPill variant="neutral">Cancelled</StatusPill>;
   return <StatusPill variant="info">Open</StatusPill>;
+}
+
+function appointmentPill(status: string) {
+  if (status === "completed") return <StatusPill variant="success">Completed</StatusPill>;
+  if (status === "cancelled") return <StatusPill variant="neutral">Cancelled</StatusPill>;
+  if (status === "no-show") return <StatusPill variant="warning">No-show</StatusPill>;
+  return <StatusPill variant="info">Booked</StatusPill>;
+}
+
+function workflowPill(status: string) {
+  if (status === "completed") return <StatusPill variant="success">Completed</StatusPill>;
+  if (status === "cancelled") return <StatusPill variant="neutral">Cancelled</StatusPill>;
+  if (status === "waiting") return <StatusPill variant="warning">Waiting</StatusPill>;
+  if (status === "failed") return <StatusPill variant="danger">Failed</StatusPill>;
+  return <StatusPill variant="info">Running</StatusPill>;
 }
 
 export default async function ReferralDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -122,19 +138,19 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
                 <div className="mt-3">
                   <ActionForm action={updateReferralAction} submitLabel="Save changes" pendingLabel="Saving…">
                     <input type="hidden" name="id" value={referral.id} />
-                    <label htmlFor="edit-referredTo" className="mb-1 block text-xs font-semibold text-ink-2">Referred to</label>
-                    <input id="edit-referredTo" name="referredTo" defaultValue={referral.referredTo} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                    <label htmlFor="edit-referring" className="mb-1 block text-xs font-semibold text-ink-2">Referring physician</label>
-                    <input id="edit-referring" name="referringPhysician" defaultValue={referral.referringPhysician} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                    <label htmlFor="edit-reason" className="mb-1 block text-xs font-semibold text-ink-2">Reason</label>
-                    <input id="edit-reason" name="reason" defaultValue={referral.reason} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                    <label htmlFor="edit-urgency" className="mb-1 block text-xs font-semibold text-ink-2">Urgency</label>
-                    <select id="edit-urgency" name="urgency" defaultValue={referral.urgency} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm">
+                    <label htmlFor="edit-referredTo" className="hos-label">Referred to</label>
+                    <input id="edit-referredTo" name="referredTo" defaultValue={referral.referredTo} className="hos-field mb-2" />
+                    <label htmlFor="edit-referring" className="hos-label">Referring physician</label>
+                    <input id="edit-referring" name="referringPhysician" defaultValue={referral.referringPhysician} className="hos-field mb-2" />
+                    <label htmlFor="edit-reason" className="hos-label">Reason</label>
+                    <input id="edit-reason" name="reason" defaultValue={referral.reason} className="hos-field mb-2" />
+                    <label htmlFor="edit-urgency" className="hos-label">Urgency</label>
+                    <select id="edit-urgency" name="urgency" defaultValue={referral.urgency} className="hos-field mb-2">
                       <option value="routine">Routine — within 14 days</option>
                       <option value="urgent">Urgent — within 2 days</option>
                     </select>
-                    <label htmlFor="edit-target" className="mb-1 block text-xs font-semibold text-ink-2">Target date</label>
-                    <input id="edit-target" name="targetDate" type="date" defaultValue={referral.targetDate.toISOString().slice(0, 10)} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                    <label htmlFor="edit-target" className="hos-label">Target date</label>
+                    <input id="edit-target" name="targetDate" type="date" defaultValue={referral.targetDate.toISOString().slice(0, 10)} className="hos-field mb-2" />
                     <p className="text-xs text-ink-2">Changing urgency or the referral date without setting a target date re-works the target from the urgency (routine 14 days, urgent 2 days). Every change is written to the audit log.</p>
                   </ActionForm>
                 </div>
@@ -158,7 +174,7 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
                     <span>
                       <Link href={`/app/tasks/${t.id}`} className="font-semibold text-ink hover:text-accent">{t.title}</Link>
                       <span className="block text-xs text-ink-2">
-                        {t.assignee ? <PersonCell name={t.assignee.name} size={22} /> : "Needs an owner"} · {t.status}
+                        {t.assignee ? <PersonCell name={t.assignee.name} size={22} /> : "Needs an owner"} · {taskPill(t.status)}
                         {t.dueAt ? ` · due ${formatCalendarDate(t.dueAt)}` : ""}
                       </span>
                     </span>
@@ -182,21 +198,21 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
               <div className="mt-3">
                 <ActionForm action={recordFollowUpAction} submitLabel="Record follow-up" pendingLabel="Recording…">
                   <input type="hidden" name="id" value={referral.id} />
-                  <label htmlFor="fu-type" className="mb-1 block text-xs font-semibold text-ink-2">Type</label>
-                  <select id="fu-type" name="type" defaultValue={FOLLOW_UP_TYPES[0]} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm">
+                  <label htmlFor="fu-type" className="hos-label">Type</label>
+                  <select id="fu-type" name="type" defaultValue={FOLLOW_UP_TYPES[0]} className="hos-field mb-2">
                     {FOLLOW_UP_TYPES.map((t) => (
                       <option key={t} value={t}>{t}</option>
                     ))}
                   </select>
-                  <label htmlFor="fu-note" className="mb-1 block text-xs font-semibold text-ink-2">Note</label>
-                  <input id="fu-note" name="note" placeholder="What happened — e.g. called the office, left a message" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                  <label htmlFor="fu-note" className="hos-label">Note</label>
+                  <input id="fu-note" name="note" placeholder="What happened — e.g. called the office, left a message" className="hos-field mb-2" />
                   <p className="mb-2 text-xs text-ink-2">If the type is “Appointment booked”, fill in the slot below — it is recorded as the booked appointment.</p>
-                  <label htmlFor="fu-specialist" className="mb-1 block text-xs font-semibold text-ink-2">Specialist (appointment only)</label>
-                  <input id="fu-specialist" name="specialistName" placeholder="Dr. R. Patel — Cardiology" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                  <label htmlFor="fu-when" className="mb-1 block text-xs font-semibold text-ink-2">Date and time (appointment only)</label>
-                  <input id="fu-when" name="scheduledAt" type="datetime-local" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-                  <label htmlFor="fu-location" className="mb-1 block text-xs font-semibold text-ink-2">Location (appointment only, optional)</label>
-                  <input id="fu-location" name="location" placeholder="Clinic address or room" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                  <label htmlFor="fu-specialist" className="hos-label">Specialist (appointment only)</label>
+                  <input id="fu-specialist" name="specialistName" placeholder="Dr. R. Patel — Cardiology" className="hos-field mb-2" />
+                  <label htmlFor="fu-when" className="hos-label">Date and time (appointment only)</label>
+                  <input id="fu-when" name="scheduledAt" type="datetime-local" className="hos-field mb-2" />
+                  <label htmlFor="fu-location" className="hos-label">Location (appointment only, optional)</label>
+                  <input id="fu-location" name="location" placeholder="Clinic address or room" className="hos-field mb-2" />
                 </ActionForm>
               </div>
             ) : referral.status === "open" ? (
@@ -208,7 +224,7 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
                 <ul className="mt-2 space-y-1 text-sm">
                   {appointments.map((a) => (
                     <li key={a.id}>
-                      {a.specialistName} · {formatDateTime(a.scheduledAt)}{a.location ? ` · ${a.location}` : ""} · {a.status}
+                      {a.specialistName} · {formatDateTime(a.scheduledAt)}{a.location ? ` · ${a.location}` : ""} · {appointmentPill(a.status)}
                       {canSendOutbound && northviewConnection ? (
                         <span className="ml-2 inline-block align-middle">
                           <ActionForm action={requestOutboundUpdateAction} submitLabel="Send to Northview EMR (simulated)" pendingLabel="Drafting…">
@@ -228,17 +244,23 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
             {followUps.length === 0 ? (
               <p className="mt-3 text-sm text-ink-2">No follow-ups recorded yet.</p>
             ) : (
-              <ol className="mt-3 space-y-3">
-                {followUps.map((f) => (
-                  <li key={f.id} className="border-l-2 border-accent pl-3 text-sm">
-                    <p className="font-semibold">{f.type}</p>
-                    <p>{f.note}</p>
-                    <p className="text-ink-2">
-                      {f.recordedBy ? <PersonCell name={f.recordedBy.name} size={22} /> : "Unknown"} · {formatDateTime(f.at)}
-                    </p>
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <Timeline
+                  items={followUps.map((f) => ({
+                    id: f.id,
+                    time: formatDateTime(f.at),
+                    title: f.type,
+                    detail: (
+                      <>
+                        {f.note}
+                        <span className="block">
+                          {f.recordedBy ? <PersonCell name={f.recordedBy.name} size={22} /> : "Unknown"}
+                        </span>
+                      </>
+                    ),
+                  }))}
+                />
+              </div>
             )}
           </Card>
 
@@ -255,8 +277,8 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
                   <div className="mt-3">
                     <ActionForm action={reopenReferralAction} submitLabel="Reopen this referral" pendingLabel="Reopening…">
                       <input type="hidden" name="id" value={referral.id} />
-                      <label htmlFor="reopen-reason" className="mb-1 block text-xs font-semibold text-ink-2">Why is it reopened?</label>
-                      <input id="reopen-reason" name="reason" placeholder="e.g. the specialist asked for more information" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                      <label htmlFor="reopen-reason" className="hos-label">Why is it reopened?</label>
+                      <input id="reopen-reason" name="reason" placeholder="e.g. the specialist asked for more information" className="hos-field mb-2" />
                     </ActionForm>
                   </div>
                 ) : (
@@ -282,8 +304,8 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
                       <div className="mt-2">
                         <ActionForm action={cancelReferralAction} submitLabel="Cancel referral" pendingLabel="Cancelling…">
                           <input type="hidden" name="id" value={referral.id} />
-                          <label htmlFor="cancel-reason" className="mb-1 block text-xs font-semibold text-ink-2">Why is it cancelled? (required)</label>
-                          <input id="cancel-reason" name="reason" placeholder="e.g. referral withdrawn by the sender" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+                          <label htmlFor="cancel-reason" className="hos-label">Why is it cancelled? (required)</label>
+                          <input id="cancel-reason" name="reason" placeholder="e.g. referral withdrawn by the sender" className="hos-field mb-2" />
                         </ActionForm>
                       </div>
                     </details>
@@ -294,9 +316,9 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
               </div>
             )}
             {workflow ? (
-              <p className="mt-3 text-sm text-ink-2">
+              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-2">
                 Workflow: <Link href={`/app/workflows/${workflow.id}`} className="font-semibold text-accent">{workflow.template.name}</Link>
-                {" · "}step {workflow.currentStep ?? "—"} · {workflow.status}
+                {" · "}step {workflow.currentStep ?? "—"} · {workflowPill(workflow.status)}
               </p>
             ) : null}
           </Card>
@@ -306,14 +328,16 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
             {timeline.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No history yet.</p>
             ) : (
-              <ol className="mt-2 space-y-3">
-                {timeline.map((e, i) => (
-                  <li key={`${e.kind}-${i}`} className="border-l-2 border-accent pl-3 text-sm">
-                    <p className="font-semibold">{e.label}</p>
-                    <p className="text-ink-2">{e.by} · {formatDateTime(e.at)}</p>
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <Timeline
+                  items={timeline.map((e, i) => ({
+                    id: `${e.kind}-${i}`,
+                    time: formatDateTime(e.at),
+                    title: e.label,
+                    detail: e.by,
+                  }))}
+                />
+              </div>
             )}
             <p className="mt-3 text-sm">
               <Link href="/app/audit" className="font-semibold text-accent">See the full audit log →</Link>

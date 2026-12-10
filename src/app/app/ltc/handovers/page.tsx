@@ -111,7 +111,7 @@ export default async function HandoversPage({
           canCompile ? (
             <Link
               href="/app/ltc/handovers/new"
-              className="inline-flex min-h-10 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               + Compile a handover
             </Link>

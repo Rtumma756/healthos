@@ -38,21 +38,21 @@ export default async function NewHandoverPage() {
       />
       <Card className="p-4">
         <ActionForm action={compileHandoverAction} submitLabel="Compile handover" pendingLabel="Compiling…">
-          <label htmlFor="hov-facility" className="mb-1 block text-xs font-semibold text-ink-2">Home</label>
-          <select id="hov-facility" name="facilityId" defaultValue={facilities[0]?.id ?? ""} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm">
+          <label htmlFor="hov-facility" className="hos-label">Home</label>
+          <select id="hov-facility" name="facilityId" defaultValue={facilities[0]?.id ?? ""} className="hos-field mb-2">
             {facilities.map((f) => (
               <option key={f.id} value={f.id}>{f.name}</option>
             ))}
           </select>
-          <label htmlFor="hov-date" className="mb-1 block text-xs font-semibold text-ink-2">Date the outgoing shift worked</label>
-          <input id="hov-date" name="shiftDate" type="date" defaultValue={todayToronto} className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
-          <label htmlFor="hov-shift" className="mb-1 block text-xs font-semibold text-ink-2">Outgoing shift</label>
-          <select id="hov-shift" name="outgoingShift" defaultValue="day" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm">
+          <label htmlFor="hov-date" className="hos-label">Date the outgoing shift worked</label>
+          <input id="hov-date" name="shiftDate" type="date" defaultValue={todayToronto} className="hos-field mb-2" />
+          <label htmlFor="hov-shift" className="hos-label">Outgoing shift</label>
+          <select id="hov-shift" name="outgoingShift" defaultValue="day" className="hos-field mb-2">
             <option value="day">Day (7:00 a.m. – 7:00 p.m.) → Night</option>
             <option value="night">Night (7:00 p.m. – 7:00 a.m.) → Day</option>
           </select>
-          <label htmlFor="hov-note" className="mb-1 block text-xs font-semibold text-ink-2">Note for the incoming shift (optional)</label>
-          <input id="hov-note" name="supervisorNote" placeholder="e.g. watch Room 214 overnight" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" />
+          <label htmlFor="hov-note" className="hos-label">Note for the incoming shift (optional)</label>
+          <input id="hov-note" name="supervisorNote" placeholder="e.g. watch Room 214 overnight" className="hos-field mb-2" />
           <p className="mb-2 text-xs text-ink-2">
             Compiling again before signing replaces the items with fresh live data (audited). A signed handover cannot be re-compiled — a correction is recorded as a new observation instead.
           </p>

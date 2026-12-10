@@ -8,6 +8,7 @@ import { getDb } from "@/lib/db";
 import { facilityIdsFor } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
+import { StatusPill } from "@/components/design-system";
 import { ListToolbar } from "@/components/list-toolbar";
 import { PersonCell } from "@/components/avatar";
 import { formatDate, formatDateTime } from "@/lib/dates";
@@ -89,7 +90,18 @@ export default async function OrganizationPage({
                       </td>
                       <td data-label="Email" className="py-2 pr-2">{u.email}</td>
                       <td data-label="Role" className="py-2 pr-2">{u.userRoles.map((ur) => ur.role.name).join(", ") || "No role — sees nothing"}</td>
-                      <td data-label="Status" className="py-2">{u.status}{u.mfaEnabled ? " · MFA on" : " · MFA not set up"}</td>
+                      <td data-label="Status" className="py-2">
+                        <span className="flex flex-wrap items-center gap-2">
+                          {u.status === "active" ? (
+                            <StatusPill variant="success">Active</StatusPill>
+                          ) : u.status === "invited" ? (
+                            <StatusPill variant="info">Invited</StatusPill>
+                          ) : (
+                            <StatusPill variant="danger">Suspended</StatusPill>
+                          )}
+                          <span className="text-ink-2">{u.mfaEnabled ? "MFA on" : "MFA not set up"}</span>
+                        </span>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

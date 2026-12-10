@@ -213,6 +213,78 @@
   }
 }
 
+/* Stage C shared form + table styles (app-owned, not registry):
+   one field class for every server-rendered form input/select/
+   textarea, one label class, one toggle-chip class for the wizard
+   pickers. 44px minimum touch target everywhere. */
+.hos-field {
+  min-height: 44px;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: var(--color-ink);
+}
+.hos-field::placeholder {
+  color: var(--color-ink-3);
+}
+.hos-field:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-color: var(--color-accent);
+}
+textarea.hos-field {
+  min-height: 44px;
+  resize: vertical;
+}
+
+.hos-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-2);
+}
+
+/* Toggle chip (wizard topic/flag/how-soon pickers, edit-form
+   checkboxes): unpressed = white, pressed = ice tint + blue text.
+   aria-pressed is the state; colour is never the only signal — the
+   pressed chip also carries a blue border and bold text. */
+.hos-chip {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.hos-chip[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
+}
+.hos-chip:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* List tables: a subtle ice row hover (desktop only — the stacked
+   phone cards have no hover) so the row under the pointer reads as
+   one record. */
+@media (min-width: 600px) {
+  table.hos-responsive tbody tr:hover {
+    background: var(--color-accent-tint);
+  }
+}
+
 /* Responsive tables: stack into labelled cards below 600px (phone). */
 @media (max-width: 599px) {
   table.hos-responsive thead {

@@ -72,7 +72,7 @@ export default async function VoicePage({
         sub="Simulated calls — demo data only, no real call is ever placed. Drafts wait for a person to review them before any task is created."
         action={
           canCreate ? (
-            <Link href="/app/voice/new" className="inline-flex min-h-10 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:no-underline">
+            <Link href="/app/voice/new" className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:no-underline">
               New simulated call
             </Link>
           ) : undefined
@@ -132,22 +132,22 @@ export default async function VoicePage({
           action={filtered ? <Link href="/app/voice" className="font-semibold text-accent">Clear filters</Link> : undefined}
         />
       ) : (
-        <Card className="overflow-x-auto p-4">
-          <table className="w-full min-w-[640px] text-sm">
+        <Card className="p-4">
+          <table className="hos-responsive w-full text-sm">
             <thead>
-              <tr className="text-left text-ink-2">
-                <th className="py-2 pr-2">Caller</th>
-                <th className="py-2 pr-2">Direction</th>
-                <th className="py-2 pr-2">Agent</th>
-                <th className="py-2 pr-2">Facility</th>
-                <th className="py-2 pr-2">Started</th>
-                <th className="py-2 pr-2">Duration</th>
-                <th className="py-2">Status</th>
+              <tr className="border-b border-border text-left text-ink-3">
+                <th className="py-2 pr-2 font-semibold">Caller</th>
+                <th className="py-2 pr-2 font-semibold">Direction</th>
+                <th className="py-2 pr-2 font-semibold">Agent</th>
+                <th className="py-2 pr-2 font-semibold">Facility</th>
+                <th className="py-2 pr-2 font-semibold">Started</th>
+                <th className="py-2 pr-2 font-semibold">Duration</th>
+                <th className="py-2 font-semibold">Status</th>
               </tr>
             </thead>
             <tbody>
               {calls.map((call) => (
-                <tr key={call.id} className="border-t border-border">
+                <tr key={call.id} className="border-b border-border last:border-0">
                   <td data-label="Caller" className="py-2 pr-2">
                     <Link href={`/app/voice/calls/${call.id}`} className="font-semibold text-accent">
                       {call.callerName ?? call.callerNumber ?? "Unknown caller"}

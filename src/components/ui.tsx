@@ -27,7 +27,7 @@ export function PageHeader({ title, sub, action }: { title: string; sub?: string
   return (
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1>{title}</h1>
+        <h1 className="text-navy">{title}</h1>
         {sub ? <p className="mt-1 text-sm text-ink-2">{sub}</p> : null}
       </div>
       {action}
@@ -52,7 +52,7 @@ export function PrimaryButton({
   return (
     <button
       type="submit"
-      className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
       {...props}
     >
       {children}
@@ -67,7 +67,7 @@ export function SecondaryButton({
   return (
     <button
       type="submit"
-      className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface disabled:cursor-not-allowed disabled:opacity-50"
       {...props}
     >
       {children}

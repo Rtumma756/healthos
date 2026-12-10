@@ -53,7 +53,7 @@ export function AuthField({ label, htmlFor, children }: { label: string; htmlFor
 }
 
 export const inputCls =
-  "w-full rounded-md border border-border bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none";
+  "hos-field text-ink placeholder:text-ink-3 focus:border-accent focus:outline-none focus-visible:outline-2 focus-visible:outline-accent";
 
 export function AuthButton({ busy, busyLabel, children }: { busy: boolean; busyLabel: string; children: ReactNode }) {
   return (

@@ -75,7 +75,7 @@ export default async function FacilitiesPage({
                   </p>
                 </div>
                 {canDelete && (
-                  <ActionForm action={deleteFacilityAction} submitLabel="Delete" pendingLabel="Deleting…">
+                  <ActionForm action={deleteFacilityAction} submitLabel="Delete" pendingLabel="Deleting…" tone="danger">
                     <input type="hidden" name="id" value={f.id} />
                   </ActionForm>
                 )}

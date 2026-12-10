@@ -123,19 +123,19 @@ export default async function ConnectionDetailPage({ params }: { params: Promise
             {jobs.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No syncs yet — run “Sync now” to pull the first records.</p>
             ) : (
-              <table className="mt-2 w-full text-sm">
+              <table className="hos-responsive mt-2 w-full text-sm">
                 <thead>
-                  <tr className="text-left text-ink-2">
-                    <th className="py-2 pr-2">Kind</th>
-                    <th className="py-2 pr-2">Started</th>
-                    <th className="py-2 pr-2">Status</th>
-                    <th className="py-2 pr-2">Outcome</th>
-                    <th className="py-2" />
+                  <tr className="border-b border-border text-left text-ink-3">
+                    <th className="py-2 pr-2 font-semibold">Kind</th>
+                    <th className="py-2 pr-2 font-semibold">Started</th>
+                    <th className="py-2 pr-2 font-semibold">Status</th>
+                    <th className="py-2 pr-2 font-semibold">Outcome</th>
+                    <th className="py-2 font-semibold" />
                   </tr>
                 </thead>
                 <tbody>
                   {jobs.map((job) => (
-                    <tr key={job.id} className="border-t border-border align-top">
+                    <tr key={job.id} className="border-b border-border align-top last:border-0">
                       <td data-label="Kind" className="py-2 pr-2">
                         <Link href={`/app/integrations/${connection.id}/jobs/${job.id}`} className="font-semibold text-accent">
                           {job.kind}
@@ -191,7 +191,7 @@ export default async function ConnectionDetailPage({ params }: { params: Promise
                             id={`reason-${o.id}`}
                             name="reason"
                             placeholder="Reason (required)"
-                            className="min-h-10 min-w-0 flex-1 rounded-md border border-border bg-white px-3 py-2 text-sm"
+                            className="hos-field min-w-0 flex-1"
                           />
                         </ActionForm>
                       </div>
@@ -235,7 +235,7 @@ export default async function ConnectionDetailPage({ params }: { params: Promise
                     id="failureKind"
                     name="failureKind"
                     defaultValue="timeout"
-                    className="mb-3 min-h-10 w-full max-w-xs rounded-md border border-border bg-white px-3 py-2 text-sm"
+                    className="hos-field mb-3 max-w-xs"
                   >
                     <option value="timeout">Timeout — no answer in 10 seconds</option>
                     <option value="server-error">Server error — 500</option>

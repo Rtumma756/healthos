@@ -8,7 +8,7 @@ import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
-import { StatusPill } from "@/components/design-system";
+import { StatusPill, Timeline } from "@/components/design-system";
 import { ActionForm } from "@/components/action-form";
 import { formatDateTime } from "@/lib/dates";
 import { getSyncJobDetail } from "@/lib/services/integrations";
@@ -88,7 +88,7 @@ export default async function SyncJobDetailPage({ params }: { params: Promise<{ 
               )}
               <Link
                 href={`/app/tasks/new?relatedEntityType=sync-job&relatedEntityId=${job.id}`}
-                className="inline-flex min-h-10 items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:no-underline"
+                className="inline-flex min-h-11 items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:no-underline"
               >
                 Create follow-up task
               </Link>
@@ -102,18 +102,18 @@ export default async function SyncJobDetailPage({ params }: { params: Promise<{ 
                 No records were read — this sync failed before any record arrived, so nothing changed.
               </p>
             ) : (
-              <table className="mt-2 w-full text-sm">
+              <table className="hos-responsive mt-2 w-full text-sm">
                 <thead>
-                  <tr className="text-left text-ink-2">
-                    <th className="py-2 pr-2">Record</th>
-                    <th className="py-2 pr-2">Type</th>
-                    <th className="py-2 pr-2">Outcome</th>
-                    <th className="py-2">Detail</th>
+                  <tr className="border-b border-border text-left text-ink-3">
+                    <th className="py-2 pr-2 font-semibold">Record</th>
+                    <th className="py-2 pr-2 font-semibold">Type</th>
+                    <th className="py-2 pr-2 font-semibold">Outcome</th>
+                    <th className="py-2 font-semibold">Detail</th>
                   </tr>
                 </thead>
                 <tbody>
                   {records.map((record) => (
-                    <tr key={record.id} className="border-t border-border align-top">
+                    <tr key={record.id} className="border-b border-border align-top last:border-0">
                       <td data-label="Record" className="py-2 pr-2">{recordLink(record)}</td>
                       <td data-label="Type" className="py-2 pr-2 text-ink-2">{record.entityType}</td>
                       <td data-label="Outcome" className="py-2 pr-2">{outcomePill(record.outcome)}</td>
@@ -132,14 +132,16 @@ export default async function SyncJobDetailPage({ params }: { params: Promise<{ 
             {history.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No audit events for this job.</p>
             ) : (
-              <ul className="mt-2 space-y-2 text-sm">
-                {history.map((event) => (
-                  <li key={event.id} className="border-t border-border pt-2">
-                    <span className="font-semibold">{event.action}</span>{" "}
-                    <span className="text-ink-2">· {event.actor?.name ?? "System"} · {formatDateTime(event.createdAt)}</span>
-                  </li>
-                ))}
-              </ul>
+              <div className="mt-3">
+                <Timeline
+                  items={history.map((event) => ({
+                    id: event.id,
+                    time: formatDateTime(event.createdAt),
+                    title: event.action,
+                    detail: event.actor?.name ?? "System",
+                  }))}
+                />
+              </div>
             )}
           </Card>
         </div>
@@ -159,7 +161,7 @@ export default async function SyncJobDetailPage({ params }: { params: Promise<{ 
                   {retriedFrom ? (
                     <>Retry of <Link href={`/app/integrations/${id}/jobs/${retriedFrom}`} className="font-semibold text-accent">the earlier job</Link></>
                   ) : retriedBy ? (
-                    <>Retried by <Link href={`/app/integrations/${id}/jobs/${retriedBy.id}`} className="font-semibold text-accent">a later job</Link> ({retriedBy.status})</>
+                    <>Retried by <Link href={`/app/integrations/${id}/jobs/${retriedBy.id}`} className="font-semibold text-accent">a later job</Link> {jobPill(retriedBy.status)}</>
                   ) : (
                     "First attempt — not a retry"
                   )}

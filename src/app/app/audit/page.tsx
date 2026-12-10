@@ -108,7 +108,7 @@ export default async function AuditPage({
           canExport ? (
             <Link
               href="/api/audit/export"
-              className="inline-flex min-h-10 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               Export CSV
             </Link>
@@ -118,11 +118,11 @@ export default async function AuditPage({
           <span className="flex flex-wrap items-center gap-2">
             <label className="text-sm text-ink-2">
               From{" "}
-              <input type="date" name="from" defaultValue={fromRaw} className="min-h-10 rounded-md border border-border bg-white px-2 py-1 text-sm" />
+              <input type="date" name="from" defaultValue={fromRaw} className="min-h-11 rounded-md border border-border bg-white px-2 py-1 text-sm" />
             </label>
             <label className="text-sm text-ink-2">
               To{" "}
-              <input type="date" name="to" defaultValue={toRaw} className="min-h-10 rounded-md border border-border bg-white px-2 py-1 text-sm" />
+              <input type="date" name="to" defaultValue={toRaw} className="min-h-11 rounded-md border border-border bg-white px-2 py-1 text-sm" />
             </label>
             {chain.ok ? (
               <StatusPill variant="success">Chain verified — {chain.checked} events, no breaks</StatusPill>

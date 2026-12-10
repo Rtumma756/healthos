@@ -11,7 +11,7 @@ import { getDb } from "@/lib/db";
 import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
-import { StatusPill } from "@/components/design-system";
+import { StatusPill, Timeline } from "@/components/design-system";
 import { PersonCell } from "@/components/avatar";
 import { priorityPill, taskPill } from "@/components/task-pill";
 import { durationLabel } from "@/lib/format";
@@ -33,6 +33,47 @@ const EVENT_LABEL: Record<string, string> = {
   escalated: "Escalated",
   note: "Note",
 };
+
+function docPill(status: string) {
+  if (status === "filed" || status === "verified") return <StatusPill variant="success">{status === "filed" ? "Filed" : "Verified"}</StatusPill>;
+  if (status === "extracted" || status === "classified") return <StatusPill variant="info">{status === "extracted" ? "Extracted" : "Classified"}</StatusPill>;
+  return <StatusPill variant="warning">Received</StatusPill>;
+}
+
+function workflowPill(status: string) {
+  if (status === "completed") return <StatusPill variant="success">Completed</StatusPill>;
+  if (status === "cancelled") return <StatusPill variant="neutral">Cancelled</StatusPill>;
+  if (status === "waiting") return <StatusPill variant="warning">Waiting</StatusPill>;
+  if (status === "failed") return <StatusPill variant="danger">Failed</StatusPill>;
+  return <StatusPill variant="info">Running</StatusPill>;
+}
+
+function observationPill(status: string) {
+  if (status === "closed") return <StatusPill variant="success">Closed</StatusPill>;
+  if (status === "reviewed") return <StatusPill variant="info">Reviewed</StatusPill>;
+  return <StatusPill variant="warning">Needs review</StatusPill>;
+}
+
+function syncJobPill(status: string) {
+  if (status === "succeeded") return <StatusPill variant="success">Succeeded</StatusPill>;
+  if (status === "partial") return <StatusPill variant="warning">Partial</StatusPill>;
+  if (status === "failed") return <StatusPill variant="danger">Failed</StatusPill>;
+  return <StatusPill variant="info">{status}</StatusPill>;
+}
+
+function voicePill(status: string) {
+  if (status === "completed") return <StatusPill variant="success">Completed</StatusPill>;
+  if (status === "in_progress") return <StatusPill variant="warning">Needs review</StatusPill>;
+  if (status === "transferred") return <StatusPill variant="info">Transferred</StatusPill>;
+  if (status === "rejected_after_review") return <StatusPill variant="danger">Rejected after review</StatusPill>;
+  return <StatusPill variant="warning">{status}</StatusPill>;
+}
+
+function referralPill(status: string) {
+  if (status === "completed") return <StatusPill variant="success">Completed</StatusPill>;
+  if (status === "cancelled") return <StatusPill variant="neutral">Cancelled</StatusPill>;
+  return <StatusPill variant="info">Open</StatusPill>;
+}
 
 export default async function TaskDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireSession();
@@ -129,35 +170,35 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
             </div>
             {task.description ? <p className="mt-3 text-sm">{task.description}</p> : null}
             {linkedDoc || linkedWorkflow || linkedTask || linkedObservation || linkedSyncJob || linkedVoiceCall || linkedReferral || task.relatedEntityType === "communication" ? (
-              <p className="mt-3 text-sm text-ink-2">
+              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-2">
                 From:{" "}
                 {linkedDoc ? (
                   <>
-                    Document — <Link href={`/app/documents/${linkedDoc.id}`} className="font-semibold text-accent">{linkedDoc.title}</Link> · {linkedDoc.status}
+                    Document — <Link href={`/app/documents/${linkedDoc.id}`} className="font-semibold text-accent">{linkedDoc.title}</Link> · {docPill(linkedDoc.status)}
                   </>
                 ) : linkedWorkflow ? (
                   <>
-                    Workflow — <Link href={`/app/workflows/${linkedWorkflow.id}`} className="font-semibold text-accent">{linkedWorkflow.template.name}</Link> · step {linkedWorkflow.currentStep ?? "—"} · {linkedWorkflow.status}
+                    Workflow — <Link href={`/app/workflows/${linkedWorkflow.id}`} className="font-semibold text-accent">{linkedWorkflow.template.name}</Link> · step {linkedWorkflow.currentStep ?? "—"} · {workflowPill(linkedWorkflow.status)}
                   </>
                 ) : linkedObservation ? (
                   <>
-                    Observation — <Link href={`/app/ltc/observations/${linkedObservation.id}`} className="font-semibold text-accent">{linkedObservation.residentReference.displayName}{linkedObservation.residentReference.roomLabel ? ` (${linkedObservation.residentReference.roomLabel})` : ""}</Link> · {linkedObservation.status}
+                    Observation — <Link href={`/app/ltc/observations/${linkedObservation.id}`} className="font-semibold text-accent">{linkedObservation.residentReference.displayName}{linkedObservation.residentReference.roomLabel ? ` (${linkedObservation.residentReference.roomLabel})` : ""}</Link> · {observationPill(linkedObservation.status)}
                   </>
                 ) : linkedTask ? (
                   <>
-                    Task — <Link href={`/app/tasks/${linkedTask.id}`} className="font-semibold text-accent">{linkedTask.title}</Link> · {linkedTask.status}
+                    Task — <Link href={`/app/tasks/${linkedTask.id}`} className="font-semibold text-accent">{linkedTask.title}</Link> · {taskPill(linkedTask.status)}
                   </>
                 ) : linkedSyncJob ? (
                   <>
-                    Sync job — <Link href={`/app/integrations/${linkedSyncJob.connectionId}/jobs/${linkedSyncJob.id}`} className="font-semibold text-accent">{linkedSyncJob.kind} sync</Link> · {linkedSyncJob.status}
+                    Sync job — <Link href={`/app/integrations/${linkedSyncJob.connectionId}/jobs/${linkedSyncJob.id}`} className="font-semibold text-accent">{linkedSyncJob.kind} sync</Link> · {syncJobPill(linkedSyncJob.status)}
                   </>
                 ) : linkedVoiceCall ? (
                   <>
-                    Voice call — <Link href={`/app/voice/calls/${linkedVoiceCall.id}`} className="font-semibold text-accent">{linkedVoiceCall.callerName ?? "Simulated call"}</Link> · {linkedVoiceCall.status}
+                    Voice call — <Link href={`/app/voice/calls/${linkedVoiceCall.id}`} className="font-semibold text-accent">{linkedVoiceCall.callerName ?? "Simulated call"}</Link> · {voicePill(linkedVoiceCall.status)}
                   </>
                 ) : linkedReferral ? (
                   <>
-                    Referral — <Link href={`/app/clinics/referrals/${linkedReferral.id}`} className="font-semibold text-accent">Back to referral {linkedReferral.referenceNo}</Link> · {linkedReferral.status}
+                    Referral — <Link href={`/app/clinics/referrals/${linkedReferral.id}`} className="font-semibold text-accent">Back to referral {linkedReferral.referenceNo}</Link> · {referralPill(linkedReferral.status)}
                   </>
                 ) : (
                   <>Inbox message — <Link href="/app/inbox" className="font-semibold text-accent">open the inbox</Link></>
@@ -186,7 +227,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                     </ActionForm>
                   )}
                   {acceptedEvent && (
-                    <span className="inline-flex min-h-10 items-center text-sm font-semibold text-good">
+                    <span className="inline-flex min-h-11 items-center text-sm font-semibold text-good">
                       ✓ Accepted by {acceptedEvent.actor?.name ?? "the assignee"} · {formatDateTime(acceptedEvent.at)}
                     </span>
                   )}
@@ -226,7 +267,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                     <ActionForm action={transitionTaskAction} submitLabel="Reassign" pendingLabel="Reassigning…">
                       <input type="hidden" name="id" value={task.id} />
                       <input type="hidden" name="transition" value="reassign" />
-                      <select name="assigneeId" className="mb-2 w-full rounded-md border border-border bg-white px-3 py-2 text-sm" defaultValue="">
+                      <select name="assigneeId" className="hos-field mb-2" defaultValue="">
                         <option value="" disabled>Choose a person…</option>
                         {people.map((p) => (
                           <option key={p.id} value={p.id}>{p.name}</option>
@@ -253,17 +294,21 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
             {events.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No history yet.</p>
             ) : (
-              <ol className="mt-2 space-y-3">
-                {events.map((e) => (
-                  <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
-                    <p className="font-semibold">{EVENT_LABEL[e.type] ?? e.type}</p>
-                    <p className="text-ink-2">
-                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {formatDateTime(e.at)}
-                    </p>
-                    {e.detail ? <p className="mt-0.5">{e.detail}</p> : null}
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <Timeline
+                  items={events.map((e) => ({
+                    id: e.id,
+                    time: formatDateTime(e.at),
+                    title: EVENT_LABEL[e.type] ?? e.type,
+                    detail: (
+                      <>
+                        {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"}
+                        {e.detail ? <span className="block">{e.detail}</span> : null}
+                      </>
+                    ),
+                  }))}
+                />
+              </div>
             )}
             <p className="mt-3 text-sm text-ink-2">
               History is append-only: entries can never be edited or deleted, so this record is the supervisor’s source of truth.
@@ -275,16 +320,16 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
             {auditHistory.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">No audit events yet.</p>
             ) : (
-              <ol className="mt-2 space-y-3">
-                {auditHistory.map((e) => (
-                  <li key={e.id} className="border-l-2 border-accent pl-3 text-sm">
-                    <p className="font-semibold">{e.action}</p>
-                    <p className="text-ink-2">
-                      {e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System"} · {formatDateTime(e.createdAt)}
-                    </p>
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-3">
+                <Timeline
+                  items={auditHistory.map((e) => ({
+                    id: e.id,
+                    time: formatDateTime(e.createdAt),
+                    title: e.action,
+                    detail: e.actor ? <PersonCell name={e.actor.name} size={22} /> : "System",
+                  }))}
+                />
+              </div>
             )}
             <p className="mt-3 text-sm">
               <Link href="/app/audit" className="font-semibold text-accent">See the full audit log →</Link>
