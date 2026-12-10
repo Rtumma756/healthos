@@ -19,6 +19,21 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import type { PrismaClient, User } from "@prisma/client";
 import { getDb } from "./db";
 
+// DEFECT (Dec 9 fix): otplib v12 defaults the TOTP verification window
+// to 0 — only the exact current 30-second step is accepted — and
+// `authenticator.verify({ token, secret, window })` IGNORES a per-call
+// window (verify() only reads token/secret; the window comes from the
+// instance options). Any clock offset between the user's authenticator
+// app and the server that crosses a step boundary therefore rejects a
+// genuine code. Allow ±1 step (RFC 6238 recommended tolerance): a code
+// from the previous, current, or next 30-second step verifies. This is
+// the single verify funnel for both paths — enrolment confirm
+// (enrolMfa) and sign-in verify (verifyMfa) both go through verifyTotp
+// below — so one setting fixes both. It does not weaken MFA materially:
+// the code is still single-step, 6 digits, and time-bound, and far-off
+// or wrong codes are still rejected.
+authenticator.options = { ...authenticator.options, window: 1 };
+
 export const SESSION_COOKIE = "healthos-session";
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const BCRYPT_ROUNDS = 12;

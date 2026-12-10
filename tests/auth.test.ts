@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { authenticator } from "otplib";
+import { createHmac } from "node:crypto";
 import { testDb, makeOrg, makeUser, ctxFor, uniq } from "./helpers";
-import { signIn, enrolMfa, verifyMfa, createSession, getSessionContext, hashPassword, verifyPassword } from "../src/lib/auth";
+import { signIn, enrolMfa, verifyMfa, verifyTotp, createSession, getSessionContext, hashPassword, verifyPassword } from "../src/lib/auth";
 import type { PrismaClient } from "@prisma/client";
 
 let db: PrismaClient;
@@ -115,5 +116,53 @@ describe("TOTP MFA enrolment + verification + backup codes", () => {
     const ctx = ctxFor(user, ["Clinician"]);
     expect(ctx.user.roles).toContain("Clinician");
     expect(ctx.mfaPending).toBe(false);
+  });
+});
+
+// TOTP verification window (Dec 9 fix): otplib v12 defaults to window 0,
+// so only the exact current 30-second step verified. The fix sets
+// window ±1 on the authenticator instance (auth.ts), the single funnel
+// for both enrolment confirm (enrolMfa) and sign-in verify (verifyMfa).
+// `authenticator.generate` takes no epoch, and `hotp.generate` cannot
+// build authenticator codes (it hashes the raw secret, while the
+// authenticator base32-decodes it first), so codes for specific steps
+// are computed directly with HMAC-SHA1 (RFC 6238) — verified to match
+// `authenticator.generate` for the current step. Each code is generated
+// and verified immediately, so a step boundary cannot fall between the two.
+describe("TOTP verification window (±1 step)", () => {
+  const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const codeForStepOffset = (secret: string, offsetSteps: number): string => {
+    let bits = "";
+    for (const c of secret.replace(/=+$/, "")) bits += B32.indexOf(c).toString(2).padStart(5, "0");
+    const key = Buffer.from(bits.match(/.{1,8}/g)!.map((b) => parseInt(b.padEnd(8, "0"), 2)));
+    const counter = Math.floor(Date.now() / 1000 / 30) + offsetSteps;
+    const buf = Buffer.alloc(8);
+    buf.writeBigUInt64BE(BigInt(counter));
+    const h = createHmac("sha1", key).update(buf).digest();
+    const o = h[h.length - 1] & 0xf;
+    return ((h.readUInt32BE(o) & 0x7fffffff) % 1000000).toString().padStart(6, "0");
+  };
+
+  it("a code from the previous step verifies", () => {
+    const secret = authenticator.generateSecret();
+    expect(verifyTotp(secret, codeForStepOffset(secret, -1))).toBe(true);
+  });
+
+  it("a code from the next step verifies", () => {
+    const secret = authenticator.generateSecret();
+    expect(verifyTotp(secret, codeForStepOffset(secret, 1))).toBe(true);
+  });
+
+  it("a code two steps away is rejected (both directions)", () => {
+    const secret = authenticator.generateSecret();
+    expect(verifyTotp(secret, codeForStepOffset(secret, -2))).toBe(false);
+    expect(verifyTotp(secret, codeForStepOffset(secret, 2))).toBe(false);
+  });
+
+  it("enrolment confirm accepts a previous-step code (same funnel)", async () => {
+    const user = await makeUser(db, orgId, { email: `${uniq("mfaw")}@test.demo` });
+    const secret = authenticator.generateSecret();
+    const enrolled = await enrolMfa(db, user.id, secret, codeForStepOffset(secret, -1));
+    expect(enrolled.ok).toBe(true);
   });
 });
