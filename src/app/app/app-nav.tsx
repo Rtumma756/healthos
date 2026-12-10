@@ -43,6 +43,27 @@ function crumbLabel(segment: string): string {
   return "Detail";
 }
 
+// BUG-M1: some intermediate segments have no list page of their own — the
+// collection lives on the parent route. A crumb built from raw URL segments
+// would link to a route that does not exist (and Next prefetches it, firing a
+// 404 RSC request on every detail-page visit). Map those prefixes to the real
+// parent route instead. Never invent a route: anything not listed here keeps
+// its segment-built href, which is a real page.
+const CRUMB_HREF_OVERRIDES: Record<string, string> = {
+  "/app/clinics/referrals": "/app/clinics",
+  "/app/voice/calls": "/app/voice",
+  "/app/ltc/observations": "/app/ltc",
+};
+
+function crumbHref(href: string): string {
+  if (CRUMB_HREF_OVERRIDES[href]) return CRUMB_HREF_OVERRIDES[href];
+  // /app/integrations/[id]/jobs has no jobs list page; the parent is the
+  // integration detail page itself.
+  const jobs = href.match(/^(\/app\/integrations\/[^/]+)\/jobs$/);
+  if (jobs) return jobs[1];
+  return href;
+}
+
 export function AppBreadcrumb() {
   const pathname = usePathname() ?? "/app";
   const segments = pathname.split("/").filter((s) => s !== "" && s !== "app");
@@ -50,7 +71,7 @@ export function AppBreadcrumb() {
   let href = "/app";
   segments.forEach((seg, i) => {
     href += `/${seg}`;
-    crumbs.push({ label: crumbLabel(seg), href: i === segments.length - 1 ? null : href });
+    crumbs.push({ label: crumbLabel(seg), href: i === segments.length - 1 ? null : crumbHref(href) });
   });
   return (
     <nav aria-label="Breadcrumb" className="border-t border-border bg-surface">
