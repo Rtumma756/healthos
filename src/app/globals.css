@@ -36,6 +36,7 @@
     --color-warn: #fbbf24;
     --color-warn-bg: #451a03;
     --color-bad: #f87171;
+    --color-bad-dark: #ef4444;
     --color-bad-bg: #450a0a;
     --color-info: #93c5fd;
     --color-info-bg: #1e3a5f;
@@ -87,6 +88,7 @@
   --color-warn: #8a5a00;
   --color-warn-bg: #fdf3d7;
   --color-bad: #dc2626;
+  --color-bad-dark: #b91c1c;
   --color-bad-bg: #fdecea;
   --color-info: #3d4b63;
   --color-info-bg: #eef1f6;

@@ -101,7 +101,7 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
             >
               {done ? "✓" : n}
             </span>
-            <span className={`truncate text-xs font-semibold ${active ? "text-ink" : "text-ink-3"}`}>{label}</span>
+            <span className={`truncate text-xs font-semibold ${active ? "text-ink" : "text-ink-2"}`}>{label}</span>
             {i < steps.length - 1 ? <span className="h-px flex-1 bg-border" aria-hidden="true" /> : null}
           </li>
         );

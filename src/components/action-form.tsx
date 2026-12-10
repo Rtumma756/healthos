@@ -44,6 +44,10 @@ export function ActionForm({
   const [state, formAction, pending] = useActionState(action, { ok: false } as ActionState);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  // The submit button opens the ConfirmDialog; pass it as the trigger so
+  // focus returns to it on close (a click does not move focus in every
+  // browser, so document.activeElement alone is not reliable — BUG-L2).
+  const submitRef = useRef<HTMLButtonElement>(null);
   return (
     <form ref={formRef} action={formAction} noValidate>
       {children}
@@ -53,13 +57,14 @@ export function ActionForm({
         </div>
       ) : null}
       <button
+        ref={submitRef}
         type={confirm ? "button" : "submit"}
         disabled={pending}
         aria-haspopup={confirm ? "dialog" : undefined}
         onClick={confirm ? () => setConfirmOpen(true) : undefined}
         className={
           tone === "danger"
-            ? "inline-flex min-h-12 cursor-pointer items-center justify-center rounded-md bg-bad px-4 py-2 text-sm font-semibold text-white hover:bg-[#b91c1c] disabled:cursor-not-allowed disabled:opacity-50"
+            ? "inline-flex min-h-12 cursor-pointer items-center justify-center rounded-md bg-bad px-4 py-2 text-sm font-semibold text-white hover:bg-bad-dark disabled:cursor-not-allowed disabled:opacity-50"
             : "inline-flex min-h-12 cursor-pointer items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
         }
       >
@@ -76,6 +81,7 @@ export function ActionForm({
           title={confirm.title}
           confirmLabel={confirm.confirmLabel ?? submitLabel}
           destructive={tone === "danger"}
+          triggerRef={submitRef}
         >
           {confirm.body}
         </ConfirmDialog>
