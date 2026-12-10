@@ -166,6 +166,30 @@
   }
 }
 
+/* Hero-only wash (TOKEN-VERIFICATION.md): the single permitted
+   gradient — a very subtle #ffffff → #eff7ff wash on the hero only.
+   All app surfaces stay flat. */
+.hos-hero-wash {
+  background: linear-gradient(180deg, #ffffff 0%, #eff7ff 100%);
+}
+
+/* Workflow-step entrance: gentle fade-up, staggered via inline
+   animation-delay. Disabled by the prefers-reduced-motion rule above. */
+.hos-stagger {
+  animation: hos-stagger-in 0.45s ease-out both;
+}
+
+@keyframes hos-stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* Motion: subtle, purposeful, disabled for prefers-reduced-motion. */
 @media (prefers-reduced-motion: reduce) {
   *,

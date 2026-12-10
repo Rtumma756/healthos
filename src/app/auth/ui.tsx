@@ -1,5 +1,10 @@
-// HealthOS auth shell — P2 login pattern: logo, two fields, one heavy
-// CTA, nothing else competing. Inline errors beside the problem.
+// HealthOS auth shell — Stage B redesign (visual only; auth logic,
+// MFA flows and routes are unchanged). P2 login pattern: logo, two
+// fields, one heavy CTA, nothing else competing. Inline errors beside
+// the problem. Divergence from TEMPLATES.md P2, noted: the template
+// assumes social login + "Create account" — HealthOS has neither.
+// Accounts are admin-provisioned only, so the shell says so plainly
+// instead of offering a sign-up link that does not exist.
 "use client";
 
 import Link from "next/link";
@@ -7,19 +12,28 @@ import type { ReactNode } from "react";
 
 export function AuthShell({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-page px-4 py-8">
+    <div className="hos-hero-wash flex min-h-screen items-center justify-center bg-page px-4 py-8">
       <div className="w-full max-w-[420px]">
         <div className="mb-6 text-center">
-          <Link href="/" className="text-xl font-bold text-ink hover:no-underline">
+          <Link href="/" className="inline-flex items-center gap-2 text-xl font-bold text-navy hover:no-underline">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-lg font-bold text-on-accent"
+            >
+              +
+            </span>
             Health<span className="text-accent">OS</span>
           </Link>
-          <p className="mt-1 text-sm text-ink-2">{sub}</p>
+          <p className="mt-2 text-sm text-ink-2">{sub}</p>
         </div>
-        <div className="rounded-lg border border-border bg-white p-5 shadow-card">
-          <h1 className="text-h1">{title}</h1>
+        <div className="rounded-xl border border-border bg-surface p-5 shadow-card sm:p-6">
+          <h1 className="text-h1 text-navy">{title}</h1>
           {children}
         </div>
         <p className="mt-4 text-center text-sm text-ink-2">
+          Accounts are provisioned by your Organization Admin — there is no self-registration.
+        </p>
+        <p className="mt-2 text-center text-sm text-ink-2">
           <Link href="/">← Back to the homepage</Link>
         </p>
       </div>

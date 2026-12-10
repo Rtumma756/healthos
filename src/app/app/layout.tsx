@@ -10,6 +10,7 @@ import { getDb, isDatabaseConfigured } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { DemoBanner, DbNotConnected } from "@/components/ui";
 import { SignOutButton } from "./signout-button";
+import { AppBreadcrumb, AppNav } from "./app-nav";
 import { unreadNotificationCount } from "@/lib/services/notifications";
 
 export const dynamic = "force-dynamic";
@@ -56,10 +57,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen bg-page">
-      <header className="border-b border-border bg-white">
+      <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
-            <Link href="/app" className="shrink-0 text-lg font-bold text-ink hover:no-underline">
+            <Link href="/app" className="shrink-0 text-lg font-bold text-navy hover:no-underline">
               Health<span className="text-accent">OS</span>
             </Link>
             <span className="hidden truncate text-sm text-ink-2 min-[840px]:inline">
@@ -73,41 +74,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <SignOutButton />
           </div>
         </div>
-        <div className="mx-auto max-w-6xl px-4 pb-3">
-          <div className="flex gap-2" role="tablist" aria-label="Modules">
-            <Link
-              href="/app/clinics"
-              className="rounded-full border border-accent bg-accent-tint px-3 py-1.5 text-sm font-semibold text-accent"
-            >
-              Clinic Operations
-            </Link>
-            <Link
-              href="/app/ltc"
-              className="rounded-full border border-border bg-white px-3 py-1.5 text-sm font-semibold text-ink"
-            >
-              LTC Operations
-            </Link>
-          </div>
-        </div>
-        <nav className="mx-auto max-w-6xl overflow-x-auto px-4 pb-2" aria-label="Sections">
-          <ul className="flex gap-1 whitespace-nowrap">
-            {visibleNav.map((n) => (
-              <li key={n.href}>
-                <Link
-                  href={n.href}
-                  className="inline-block rounded-md px-3 py-2 text-sm font-semibold text-ink-2 hover:bg-muted-surface hover:text-ink"
-                >
-                  {n.label}
-                  {n.href === "/app/notifications" && unread > 0 ? (
-                    <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-accent px-1.5 py-0.5 text-xs font-bold text-white">
-                      {unread}
-                    </span>
-                  ) : null}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
+        <AppNav items={visibleNav} unread={unread} />
+        <AppBreadcrumb />
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6">
         <DemoBanner />
