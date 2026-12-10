@@ -165,4 +165,33 @@ describe("TOTP verification window (±1 step)", () => {
     const enrolled = await enrolMfa(db, user.id, secret, codeForStepOffset(secret, -1));
     expect(enrolled.ok).toBe(true);
   });
+
+  // The sign-in verify path is the exact code path the /api/auth/mfa/verify
+  // route calls (decrypt the stored secret, verifyTotp, mark the session
+  // verified) — the path the Dec 9 live proof exercised. Pin it here so a
+  // regression in that funnel (not just in verifyTotp) fails the suite.
+  it("sign-in verify accepts a previous-step code (same funnel)", async () => {
+    const user = await makeUser(db, orgId, { email: `${uniq("mfav")}@test.demo` });
+    const secret = authenticator.generateSecret();
+    const enrolled = await enrolMfa(db, user.id, secret, authenticator.generate(secret));
+    expect(enrolled.ok).toBe(true);
+    const signedIn = await signIn(db, user.email, "test-password-2026");
+    if (!signedIn.ok) throw new Error("sign-in failed");
+    expect(signedIn.needsMfa).toBe(true);
+    const verified = await verifyMfa(db, signedIn.token, codeForStepOffset(secret, -1));
+    expect(verified.ok).toBe(true);
+    const ctx = await getSessionContext(db, signedIn.token);
+    expect(ctx?.mfaPending).toBe(false);
+  });
+
+  it("sign-in verify rejects a code two steps away", async () => {
+    const user = await makeUser(db, orgId, { email: `${uniq("mfav2")}@test.demo` });
+    const secret = authenticator.generateSecret();
+    const enrolled = await enrolMfa(db, user.id, secret, authenticator.generate(secret));
+    expect(enrolled.ok).toBe(true);
+    const signedIn = await signIn(db, user.email, "test-password-2026");
+    if (!signedIn.ok) throw new Error("sign-in failed");
+    const res = await verifyMfa(db, signedIn.token, codeForStepOffset(secret, -2));
+    expect(res.ok).toBe(false);
+  });
 });
