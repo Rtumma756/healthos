@@ -315,6 +315,16 @@ textarea.hos-field {
     content: attr(data-label);
     font-size: 12px;
     font-weight: 600;
-    color: var(--color-ink-3);
+    /* Stage D: ink-2 (#5b6577, 5.88:1) — the old ink-3 (#8a94a6, 3.06:1)
+       failed 4.5:1 for these labels. */
+    color: var(--color-ink-2);
   }
+}
+
+/* Stage D: the registry .ds-btn base is 40px; the app's touch-target bar
+   is 44px (Stage C). App-owned override, like .ds-pill-wrap above — the
+   synced design-system files stay byte-identical to the registry. This
+   lifts the ConfirmDialog buttons (the only ds-btn use in the app). */
+.ds-btn {
+  min-height: 44px;
 }

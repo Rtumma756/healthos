@@ -125,7 +125,7 @@ export default async function ConnectionDetailPage({ params }: { params: Promise
             ) : (
               <table className="hos-responsive mt-2 w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-left text-ink-3">
+                  <tr className="border-b border-border text-left text-ink-2">
                     <th className="py-2 pr-2 font-semibold">Kind</th>
                     <th className="py-2 pr-2 font-semibold">Started</th>
                     <th className="py-2 pr-2 font-semibold">Status</th>
@@ -184,7 +184,22 @@ export default async function ConnectionDetailPage({ params }: { params: Promise
                         <ActionForm action={approveOutboundUpdateAction} submitLabel="Approve & send" pendingLabel="Sending…">
                           <input type="hidden" name="updateId" value={o.id} />
                         </ActionForm>
-                        <ActionForm action={rejectOutboundUpdateAction} submitLabel="Reject" pendingLabel="Rejecting…">
+                        <ActionForm
+                          action={rejectOutboundUpdateAction}
+                          submitLabel="Reject"
+                          pendingLabel="Rejecting…"
+                          tone="danger"
+                          confirm={{
+                            title: "Reject this outbound update?",
+                            confirmLabel: "Reject update",
+                            body: (
+                              <p>
+                                The update will never be sent. It stays visible in the decided list with the reason
+                                you entered, so the requester can see why.
+                              </p>
+                            ),
+                          }}
+                        >
                           <input type="hidden" name="updateId" value={o.id} />
                           <label className="sr-only" htmlFor={`reason-${o.id}`}>Reason for rejecting</label>
                           <input

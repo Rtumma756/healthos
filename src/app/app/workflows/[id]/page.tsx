@@ -114,7 +114,22 @@ export default async function WorkflowDetailPage({ params }: { params: Promise<{
                 <details className="mt-3">
                   <summary className="cursor-pointer text-sm font-semibold text-accent">Cancel this workflow</summary>
                   <div className="mt-2">
-                    <ActionForm action={cancelWorkflowAction} submitLabel="Cancel workflow" pendingLabel="Cancelling…">
+                    <ActionForm
+                      action={cancelWorkflowAction}
+                      submitLabel="Cancel workflow"
+                      pendingLabel="Cancelling…"
+                      tone="danger"
+                      confirm={{
+                        title: "Cancel this workflow?",
+                        confirmLabel: "Cancel workflow",
+                        body: (
+                          <p>
+                            Cancelling stops the workflow at its current step with the reason you entered. A
+                            cancelled workflow cannot be resumed — a new instance would have to be started.
+                          </p>
+                        ),
+                      }}
+                    >
                       <input type="hidden" name="id" value={inst.id} />
                       <label htmlFor="cancel-reason" className="hos-label">Why is it cancelled?</label>
                       <input id="cancel-reason" name="reason" className="hos-field mb-2" placeholder="e.g. Referral withdrawn by the sender" />

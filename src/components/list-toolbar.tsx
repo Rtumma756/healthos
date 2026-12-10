@@ -55,7 +55,7 @@ export function ListToolbar({
           defaultValue={searchValue}
           placeholder={searchPlaceholder}
           aria-label="Search"
-          className="min-h-11 min-w-0 flex-1 basis-44 rounded-md border border-border bg-white px-3 py-2 text-sm"
+          className="min-h-12 min-w-0 flex-1 basis-44 rounded-md border border-border bg-white px-3 py-2 text-sm"
         />
         {filters.map((f) => (
           <select
@@ -64,7 +64,7 @@ export function ListToolbar({
             defaultValue={f.value}
             aria-label={f.label}
             onChange={() => formRef.current?.requestSubmit()}
-            className="min-h-11 max-hos-field"
+            className="min-h-12"
           >
             {f.options.map((o) => (
               <option key={o.value} value={o.value}>
@@ -75,7 +75,7 @@ export function ListToolbar({
         ))}
         <button
           type="submit"
-          className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md border border-border bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
+          className="inline-flex min-h-12 cursor-pointer items-center justify-center rounded-md border border-border bg-white px-3 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
         >
           Search
         </button>

@@ -121,7 +121,7 @@ export default async function TasksPage({
           canCreate ? (
             <Link
               href="/app/tasks/new"
-              className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-12 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               + New task
             </Link>
@@ -143,7 +143,7 @@ export default async function TasksPage({
         <Card className="p-4">
           <table className="hos-responsive w-full text-sm">
             <thead>
-              <tr className="border-b border-border text-left text-ink-3">
+              <tr className="border-b border-border text-left text-ink-2">
                 <th className="py-2 pr-2 font-semibold">Task</th>
                 <th className="py-2 pr-2 font-semibold">Where</th>
                 <th className="py-2 pr-2 font-semibold">Assigned to</th>

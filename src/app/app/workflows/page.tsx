@@ -105,7 +105,7 @@ export default async function WorkflowsPage({
           canCreate ? (
             <Link
               href="/app/workflows/new"
-              className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-12 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               + New template
             </Link>

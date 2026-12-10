@@ -227,7 +227,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                     </ActionForm>
                   )}
                   {acceptedEvent && (
-                    <span className="inline-flex min-h-11 items-center text-sm font-semibold text-good">
+                    <span className="inline-flex min-h-12 items-center text-sm font-semibold text-good">
                       ✓ Accepted by {acceptedEvent.actor?.name ?? "the assignee"} · {formatDateTime(acceptedEvent.at)}
                     </span>
                   )}
@@ -267,7 +267,8 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                     <ActionForm action={transitionTaskAction} submitLabel="Reassign" pendingLabel="Reassigning…">
                       <input type="hidden" name="id" value={task.id} />
                       <input type="hidden" name="transition" value="reassign" />
-                      <select name="assigneeId" className="hos-field mb-2" defaultValue="">
+                      <label htmlFor="reassign-assignee" className="hos-label">Reassign to</label>
+                      <select id="reassign-assignee" name="assigneeId" className="hos-field mb-2" defaultValue="">
                         <option value="" disabled>Choose a person…</option>
                         {people.map((p) => (
                           <option key={p.id} value={p.id}>{p.name}</option>

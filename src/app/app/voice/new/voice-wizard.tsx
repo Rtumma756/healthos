@@ -176,7 +176,7 @@ export function VoiceWizard({
               type="button"
               disabled={!scenario}
               onClick={() => setStep(2)}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-12 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
               Continue to run →
             </button>
@@ -199,14 +199,14 @@ export function VoiceWizard({
                   type="button"
                   disabled={!dictation.supported}
                   onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
-                  className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-12 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {dictation.listening ? "Stop — I&apos;m done speaking" : dictation.pushToTalk ? "Hold to speak (one tap = one utterance)" : "Start speaking"}
                 </button>
                 <button
                   type="button"
                   onClick={useScriptedMessage}
-                  className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink"
+                  className="inline-flex min-h-12 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink"
                 >
                   Use the scripted message
                 </button>
@@ -238,7 +238,7 @@ export function VoiceWizard({
                   type="button"
                   disabled={playing || visibleTurns >= scenario.turns.length}
                   onClick={startPlayback}
-                  className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-12 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {visibleTurns === 0 ? "Play the scripted call" : "Continue playing"}
                 </button>
@@ -246,7 +246,7 @@ export function VoiceWizard({
                   <button
                     type="button"
                     onClick={showAll}
-                    className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink"
+                    className="inline-flex min-h-12 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink"
                   >
                     Show full transcript
                   </button>
@@ -273,7 +273,7 @@ export function VoiceWizard({
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink"
+              className="inline-flex min-h-12 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink"
             >
               ← Back
             </button>
@@ -281,7 +281,7 @@ export function VoiceWizard({
               type="button"
               disabled={!canReview}
               onClick={() => setStep(3)}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-12 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
               Review the draft →
             </button>
@@ -322,7 +322,7 @@ export function VoiceWizard({
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink"
+              className="inline-flex min-h-12 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink"
             >
               ← Back
             </button>
@@ -332,7 +332,7 @@ export function VoiceWizard({
                   <input type="hidden" name="facilityId" value={facilityId} />
                   <input type="hidden" name="callerName" value={callerName} />
                   <input type="hidden" name="transcriptText" value={messageText} />
-                  <button type="submit" className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark">
+                  <button type="submit" className="inline-flex min-h-12 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark">
                     Send for human review
                   </button>
                 </form>
@@ -340,7 +340,7 @@ export function VoiceWizard({
                 <form action={submitCall}>
                   <input type="hidden" name="scenarioId" value={scenario.id} />
                   <input type="hidden" name="facilityId" value={facilityId} />
-                  <button type="submit" className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark">
+                  <button type="submit" className="inline-flex min-h-12 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark">
                     Send for human review
                   </button>
                 </form>

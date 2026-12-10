@@ -123,18 +123,18 @@ export default function HomePage() {
             Health<span className="text-accent">OS</span>
           </a>
           <nav className="flex items-center gap-4 text-sm" aria-label="Product">
-            <Link href="/auth/signin" className="hidden font-semibold text-ink-2 hover:text-accent min-[600px]:inline">
+            <Link href="/auth/signin" className="hidden py-1 font-semibold text-ink-2 hover:text-accent min-[600px]:inline">
               Clinic Operations
             </Link>
-            <Link href="/auth/signin" className="hidden font-semibold text-ink-2 hover:text-accent min-[600px]:inline">
+            <Link href="/auth/signin" className="hidden py-1 font-semibold text-ink-2 hover:text-accent min-[600px]:inline">
               Long-Term Care
             </Link>
-            <Link href="#how-it-works" className="font-semibold text-ink-2 hover:text-accent">
+            <Link href="#how-it-works" className="py-1 font-semibold text-ink-2 hover:text-accent">
               How It Works
             </Link>
             <Link
               href="/auth/signin"
-              className="inline-flex min-h-11 items-center rounded-full border border-accent bg-surface px-4 py-2 text-sm font-semibold text-accent hover:bg-muted-surface"
+              className="inline-flex min-h-12 items-center rounded-full border border-accent bg-surface px-4 py-2 text-sm font-semibold text-accent hover:bg-muted-surface"
             >
               Sign In
             </Link>
@@ -163,13 +163,13 @@ export default function HomePage() {
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <Link
                   href="/auth/signin"
-                  className="inline-flex min-h-11 items-center rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-on-accent hover:bg-accent-dark"
+                  className="inline-flex min-h-12 items-center rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-on-accent hover:bg-accent-dark"
                 >
                   Explore Demo →
                 </Link>
                 <Link
                   href="#how-it-works"
-                  className="inline-flex min-h-11 items-center rounded-full border border-border bg-surface px-5 py-2.5 text-sm font-semibold text-ink hover:bg-muted-surface"
+                  className="inline-flex min-h-12 items-center rounded-full border border-border bg-surface px-5 py-2.5 text-sm font-semibold text-ink hover:bg-muted-surface"
                 >
                   How It Works
                 </Link>

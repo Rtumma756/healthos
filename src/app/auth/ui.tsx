@@ -60,7 +60,7 @@ export function AuthButton({ busy, busyLabel, children }: { busy: boolean; busyL
     <button
       type="submit"
       disabled={busy}
-      className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-md bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-md bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
     >
       {busy ? busyLabel : children}
     </button>

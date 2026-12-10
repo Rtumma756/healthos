@@ -22,13 +22,13 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
           <button
             type="button"
             onClick={reset}
-            className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
+            className="inline-flex min-h-12 cursor-pointer items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
           >
             Try again
           </button>
           <Link
             href="/app"
-            className="inline-flex min-h-11 items-center justify-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface hover:no-underline"
+            className="inline-flex min-h-12 items-center justify-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface hover:no-underline"
           >
             Back to the dashboard
           </Link>

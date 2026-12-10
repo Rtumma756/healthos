@@ -80,7 +80,7 @@ export default async function LocationsPage({
         <Card className="p-4">
           <table className="hos-responsive w-full text-sm">
             <thead>
-              <tr className="border-b border-border text-left text-ink-3">
+              <tr className="border-b border-border text-left text-ink-2">
                 <th className="py-2 pr-2 font-semibold">Location</th>
                 <th className="py-2 pr-2 font-semibold">Type</th>
                 <th className="py-2 font-semibold">Facility</th>

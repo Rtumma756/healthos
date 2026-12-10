@@ -75,7 +75,7 @@ export default async function OrganizationPage({
             ) : (
               <table className="hos-responsive mt-2 w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-left text-ink-3">
+                  <tr className="border-b border-border text-left text-ink-2">
                     <th className="py-2 pr-2 font-semibold">Name</th>
                     <th className="py-2 pr-2 font-semibold">Email</th>
                     <th className="py-2 pr-2 font-semibold">Role</th>

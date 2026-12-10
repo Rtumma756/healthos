@@ -250,7 +250,7 @@ export default async function HandoverDetailPage({ params }: { params: Promise<{
                     <button
                       type="button"
                       disabled
-                      className="inline-flex min-h-11 cursor-not-allowed items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white opacity-50"
+                      className="inline-flex min-h-12 cursor-not-allowed items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white opacity-50"
                     >
                       Sign as incoming shift
                     </button>

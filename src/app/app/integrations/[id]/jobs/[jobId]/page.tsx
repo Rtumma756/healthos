@@ -88,7 +88,7 @@ export default async function SyncJobDetailPage({ params }: { params: Promise<{ 
               )}
               <Link
                 href={`/app/tasks/new?relatedEntityType=sync-job&relatedEntityId=${job.id}`}
-                className="inline-flex min-h-11 items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:no-underline"
+                className="inline-flex min-h-12 items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:no-underline"
               >
                 Create follow-up task
               </Link>
@@ -104,7 +104,7 @@ export default async function SyncJobDetailPage({ params }: { params: Promise<{ 
             ) : (
               <table className="hos-responsive mt-2 w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-left text-ink-3">
+                  <tr className="border-b border-border text-left text-ink-2">
                     <th className="py-2 pr-2 font-semibold">Record</th>
                     <th className="py-2 pr-2 font-semibold">Type</th>
                     <th className="py-2 pr-2 font-semibold">Outcome</th>

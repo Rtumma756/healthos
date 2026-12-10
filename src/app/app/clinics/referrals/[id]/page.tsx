@@ -302,7 +302,22 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
                     <details className="mt-3">
                       <summary className="cursor-pointer text-sm font-semibold text-accent">Cancel this referral instead</summary>
                       <div className="mt-2">
-                        <ActionForm action={cancelReferralAction} submitLabel="Cancel referral" pendingLabel="Cancelling…">
+                        <ActionForm
+                          action={cancelReferralAction}
+                          submitLabel="Cancel referral"
+                          pendingLabel="Cancelling…"
+                          tone="danger"
+                          confirm={{
+                            title: "Cancel this referral?",
+                            confirmLabel: "Cancel referral",
+                            body: (
+                              <p>
+                                Cancelling closes the referral with the reason you entered and stops its running
+                                workflow, if any. A cancelled referral can be reopened later.
+                              </p>
+                            ),
+                          }}
+                        >
                           <input type="hidden" name="id" value={referral.id} />
                           <label htmlFor="cancel-reason" className="hos-label">Why is it cancelled? (required)</label>
                           <input id="cancel-reason" name="reason" placeholder="e.g. referral withdrawn by the sender" className="hos-field mb-2" />

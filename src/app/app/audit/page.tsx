@@ -108,7 +108,7 @@ export default async function AuditPage({
           canExport ? (
             <Link
               href="/api/audit/export"
-              className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-12 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               Export CSV
             </Link>
@@ -118,11 +118,11 @@ export default async function AuditPage({
           <span className="flex flex-wrap items-center gap-2">
             <label className="text-sm text-ink-2">
               From{" "}
-              <input type="date" name="from" defaultValue={fromRaw} className="min-h-11 rounded-md border border-border bg-white px-2 py-1 text-sm" />
+              <input type="date" name="from" defaultValue={fromRaw} className="min-h-12 rounded-md border border-border bg-white px-2 py-1 text-sm" />
             </label>
             <label className="text-sm text-ink-2">
               To{" "}
-              <input type="date" name="to" defaultValue={toRaw} className="min-h-11 rounded-md border border-border bg-white px-2 py-1 text-sm" />
+              <input type="date" name="to" defaultValue={toRaw} className="min-h-12 rounded-md border border-border bg-white px-2 py-1 text-sm" />
             </label>
             {chain.ok ? (
               <StatusPill variant="success">Chain verified — {chain.checked} events, no breaks</StatusPill>
@@ -149,7 +149,7 @@ export default async function AuditPage({
         <Card className="p-4">
           <table className="hos-responsive w-full text-sm">
             <thead>
-              <tr className="border-b border-border text-left text-ink-3">
+              <tr className="border-b border-border text-left text-ink-2">
                 <th className="py-2 pr-2 font-semibold">When</th>
                 <th className="py-2 pr-2 font-semibold">Who</th>
                 <th className="py-2 pr-2 font-semibold">Action</th>

@@ -87,8 +87,8 @@ export function AppNav({ items, unread }: { items: NavItem[]; unread: number }) 
 
   const moduleCls = (active: boolean) =>
     active
-      ? "rounded-full border border-accent bg-accent px-3 py-1.5 text-sm font-semibold text-white"
-      : "rounded-full border border-border bg-white px-3 py-1.5 text-sm font-semibold text-ink hover:bg-muted-surface";
+      ? "inline-flex min-h-12 items-center rounded-full border border-accent bg-accent px-3 py-1.5 text-sm font-semibold text-white"
+      : "inline-flex min-h-12 items-center rounded-full border border-border bg-white px-3 py-1.5 text-sm font-semibold text-ink hover:bg-muted-surface";
 
   return (
     <>
@@ -118,8 +118,8 @@ export function AppNav({ items, unread }: { items: NavItem[]; unread: number }) 
                   aria-current={active ? "page" : undefined}
                   className={
                     active
-                      ? "inline-block rounded-md bg-accent-tint px-3 py-2 text-sm font-semibold text-accent underline decoration-accent decoration-2 underline-offset-4"
-                      : "inline-block rounded-md px-3 py-2 text-sm font-semibold text-ink-2 hover:bg-muted-surface hover:text-ink"
+                      ? "inline-flex min-h-12 items-center rounded-md bg-accent-tint px-3 py-2 text-sm font-semibold text-accent underline decoration-accent decoration-2 underline-offset-4"
+                      : "inline-flex min-h-12 items-center rounded-md px-3 py-2 text-sm font-semibold text-ink-2 hover:bg-muted-surface hover:text-ink"
                   }
                 >
                   {n.label}

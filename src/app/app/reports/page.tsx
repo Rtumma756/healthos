@@ -70,14 +70,14 @@ export default async function ReportsPage({
         <Link
           href="/app/reports?module=clinic&period=month"
           aria-current={module === "clinic" ? "page" : undefined}
-          className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${module === "clinic" ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
+          className={`inline-flex min-h-12 items-center rounded-full border px-3 py-1.5 text-sm font-semibold ${module === "clinic" ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
         >
           Clinic
         </Link>
         <Link
           href="/app/reports?module=ltc&period=month"
           aria-current={module === "ltc" ? "page" : undefined}
-          className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${module === "ltc" ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
+          className={`inline-flex min-h-12 items-center rounded-full border px-3 py-1.5 text-sm font-semibold ${module === "ltc" ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
         >
           LTC
         </Link>
@@ -92,7 +92,7 @@ export default async function ReportsPage({
             key={value}
             href={`/app/reports?module=${module}&period=${value}`}
             aria-current={period === value ? "page" : undefined}
-            className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${period === value ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
+            className={`inline-flex min-h-12 items-center rounded-full border px-3 py-1.5 text-sm font-semibold ${period === value ? "border-accent bg-accent-tint text-accent" : "border-border bg-white text-ink"}`}
           >
             {label}
           </Link>
@@ -127,7 +127,7 @@ export default async function ReportsPage({
               ) : (
                 <table className="hos-responsive mt-2 w-full text-sm">
                   <thead>
-                    <tr className="border-b border-border text-left text-ink-3">
+                    <tr className="border-b border-border text-left text-ink-2">
                       <th className="py-2 pr-2 font-semibold">Facility</th>
                       <th className="py-2 pr-2 font-semibold">Recorded</th>
                       <th className="py-2 pr-2 font-semibold">Reviewed</th>
@@ -190,7 +190,7 @@ export default async function ReportsPage({
             ) : (
               <table className="hos-responsive mt-2 w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-left text-ink-3">
+                  <tr className="border-b border-border text-left text-ink-2">
                     <th className="py-2 pr-2 font-semibold">Facility</th>
                     <th className="py-2 pr-2 font-semibold">Received</th>
                     <th className="py-2 pr-2 font-semibold">Completed</th>

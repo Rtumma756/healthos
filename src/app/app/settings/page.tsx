@@ -59,7 +59,7 @@ export default async function SettingsPage() {
           <table className="w-full min-w-[640px] text-sm">
             <caption className="sr-only">Capability matrix — which actions each role may perform on each resource. A blank cell means no access.</caption>
             <thead>
-              <tr className="border-b border-border text-left text-ink-3">
+              <tr className="border-b border-border text-left text-ink-2">
                 <th scope="col" className="py-2 pr-2 font-semibold">Role</th>
                 {RESOURCES.map((r) => (
                   <th key={r} scope="col" className="py-2 pr-2 font-semibold">{r}</th>

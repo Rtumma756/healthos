@@ -75,7 +75,23 @@ export default async function FacilitiesPage({
                   </p>
                 </div>
                 {canDelete && (
-                  <ActionForm action={deleteFacilityAction} submitLabel="Delete" pendingLabel="Deleting…" tone="danger">
+                  <ActionForm
+                    action={deleteFacilityAction}
+                    submitLabel="Delete"
+                    pendingLabel="Deleting…"
+                    tone="danger"
+                    confirm={{
+                      title: `Delete ${f.name}?`,
+                      confirmLabel: "Delete facility",
+                      body: (
+                        <p>
+                          This permanently deletes the facility and its locations and departments. It is blocked
+                          while the facility still has tasks — move or finish those first. The deletion is written
+                          to the audit log.
+                        </p>
+                      ),
+                    }}
+                  >
                     <input type="hidden" name="id" value={f.id} />
                   </ActionForm>
                 )}

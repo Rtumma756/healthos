@@ -197,7 +197,7 @@ export default async function DashboardPage() {
                   </div>
                   <Link
                     href={a.href}
-                    className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-border bg-surface px-3 py-2 text-sm font-semibold text-accent hover:bg-muted-surface"
+                    className="inline-flex min-h-12 shrink-0 items-center rounded-md border border-border bg-surface px-3 py-2 text-sm font-semibold text-accent hover:bg-muted-surface"
                   >
                     {a.cta} →
                   </Link>

@@ -68,7 +68,7 @@ export default async function FacilityDetailPage({ params }: { params: Promise<{
             ) : (
               <table className="hos-responsive mt-2 w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-left text-ink-3">
+                  <tr className="border-b border-border text-left text-ink-2">
                     <th className="py-2 pr-2 font-semibold">Location</th>
                     <th className="py-2 font-semibold">Type</th>
                   </tr>
@@ -111,7 +111,7 @@ export default async function FacilityDetailPage({ params }: { params: Promise<{
             ) : (
               <table className="hos-responsive mt-2 w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-left text-ink-3">
+                  <tr className="border-b border-border text-left text-ink-2">
                     <th className="py-2 pr-2 font-semibold">Task</th>
                     <th className="py-2 pr-2 font-semibold">Assigned to</th>
                     <th className="py-2 pr-2 font-semibold">Status</th>

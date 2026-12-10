@@ -195,7 +195,22 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
                           />
                         </div>
                       </ActionForm>
-                      <ActionForm action={reviewVoiceDraftAction} submitLabel="Reject draft" pendingLabel="Rejecting…">
+                      <ActionForm
+                        action={reviewVoiceDraftAction}
+                        submitLabel="Reject draft"
+                        pendingLabel="Rejecting…"
+                        tone="danger"
+                        confirm={{
+                          title: "Reject this draft?",
+                          confirmLabel: "Reject draft",
+                          body: (
+                            <p>
+                              The extracted draft is rejected with the reason you entered. No follow-up task is
+                              created and the call is closed as rejected after review.
+                            </p>
+                          ),
+                        }}
+                      >
                         <input type="hidden" name="callId" value={call.id} />
                         <input type="hidden" name="decision" value="rejected" />
                         <label className="mb-1 block text-sm font-semibold" htmlFor="reject-reason">Reason for rejecting (required)</label>

@@ -183,7 +183,7 @@ export function ObservationWizard({
                     if (dictation.listening) dictation.stop();
                     else dictation.start();
                   }}
-                  className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
+                  className="inline-flex min-h-12 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
                 >
                   {dictation.listening ? "● Listening… tap to stop" : "🎙 Speak it instead"}
                 </button>
@@ -210,7 +210,7 @@ export function ObservationWizard({
               type="button"
               disabled={!canContinueStep1}
               onClick={() => setStep(2)}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-12 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
               Check it →
             </button>
@@ -244,14 +244,14 @@ export function ObservationWizard({
             <button
               type="button"
               onClick={() => setStep(3)}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
+              className="inline-flex min-h-12 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark"
             >
               Looks right — continue →
             </button>
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
+              className="inline-flex min-h-12 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
             >
               ← Go back and edit
             </button>
@@ -316,14 +316,14 @@ export function ObservationWizard({
             <button
               type="submit"
               disabled={pending}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-12 cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-dark disabled:cursor-not-allowed disabled:opacity-50"
             >
               {pending ? "Saving…" : "Save observation"}
             </button>
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
+              className="inline-flex min-h-12 cursor-pointer items-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface"
             >
               ← Back
             </button>
