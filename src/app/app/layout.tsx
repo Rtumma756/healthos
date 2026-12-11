@@ -19,6 +19,7 @@ const NAV: { href: string; label: string; resource: string }[] = [
   { href: "/app", label: "Dashboard", resource: "organizations" },
   { href: "/app/inbox", label: "Inbox", resource: "tasks" },
   { href: "/app/clinics", label: "Clinic Operations", resource: "referrals" },
+  { href: "/app/residents", label: "Residents", resource: "residents" },
   { href: "/app/reports", label: "Reports", resource: "referrals" },
   { href: "/app/documents", label: "Documents", resource: "documents" },
   { href: "/app/integrations", label: "Integrations", resource: "integrations" },

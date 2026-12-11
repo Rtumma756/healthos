@@ -31,7 +31,7 @@ describe("demo tenant seeder", () => {
     expect(m).not.toBeNull();
     const [orgs, facilities, locations, departments, users, roles, permissions, tasks, taskEvents, notifications, templates, communications, documents, aiJobs, workflowInstances, referrals, followUps, appointments, observations, handovers, residents, connectors, syncJobs, syncRecords, outboundUpdates, voiceAgents, voiceNumbers, voiceCalls, actionLinks] = m!.slice(1).map(Number);
     expect({ orgs, facilities, locations, departments, users, roles, permissions, notifications, communications, referrals, followUps, appointments, observations, handovers, residents, connectors, syncJobs, syncRecords, outboundUpdates, voiceAgents, voiceNumbers, voiceCalls, actionLinks }).toEqual({
-      orgs: 1, facilities: 2, locations: 4, departments: 4, users: 7, roles: 6, permissions: 168,
+      orgs: 1, facilities: 2, locations: 4, departments: 4, users: 7, roles: 6, permissions: 174,
       notifications: 16, communications: 4, referrals: 5, followUps: 5, appointments: 2,
       observations: 6, handovers: 3, residents: 4, connectors: 2, syncJobs: 5, syncRecords: 31,
       outboundUpdates: 2, voiceAgents: 3, voiceNumbers: 3, voiceCalls: 7, actionLinks: 5,
