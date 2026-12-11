@@ -15,6 +15,7 @@ export type NavItem = { href: string; label: string };
 const CRUMB_LABELS: Record<string, string> = {
   inbox: "Inbox",
   clinics: "Clinic Operations",
+  appointments: "Booking diary",
   referrals: "Referral",
   reports: "Reports",
   documents: "Documents",

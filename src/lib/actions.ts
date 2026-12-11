@@ -72,6 +72,11 @@ import {
   reopenReferral,
   updateReferral,
 } from "./services/referrals";
+import {
+  createAppointment,
+  setAppointmentStatus,
+  updateAppointment,
+} from "./services/appointments";
 import { markAllNotificationsRead, markNotificationRead } from "./services/notifications";
 import { getInboxItems, relatedLinkForInboxItem } from "./services/inbox";
 import {
@@ -519,13 +524,20 @@ export async function recordFollowUpAction(_prev: ActionState, fd: FormData): Pr
     scheduledAt = new Date(scheduledRaw);
     if (Number.isNaN(scheduledAt.getTime())) return { ok: false, message: "That appointment date and time does not look right." };
   }
+  const durationRaw = Number(formStr(fd, "durationMinutes") || "30");
   try {
     await recordFollowUp(getDb(), ctx, id, {
       type,
       note,
       appointment:
         type === "Appointment booked"
-          ? { specialistName: formStr(fd, "specialistName"), scheduledAt: scheduledAt as Date, location: formStr(fd, "location") || undefined }
+          ? {
+              specialistName: formStr(fd, "specialistName"),
+              scheduledAt: scheduledAt as Date,
+              location: formStr(fd, "location") || undefined,
+              locationId: formStr(fd, "locationId") || undefined,
+              durationMinutes: Number.isFinite(durationRaw) ? durationRaw : undefined,
+            }
           : undefined,
     });
   } catch (e) {
@@ -533,6 +545,7 @@ export async function recordFollowUpAction(_prev: ActionState, fd: FormData): Pr
   }
   revalidatePath("/app/clinics");
   revalidatePath(`/app/clinics/referrals/${id}`);
+  revalidatePath("/app/appointments");
   return okState("Follow-up recorded.");
 }
 
@@ -581,6 +594,94 @@ export async function reopenReferralAction(_prev: ActionState, fd: FormData): Pr
   revalidatePath("/app/clinics");
   revalidatePath(`/app/clinics/referrals/${id}`);
   return okState("Referral reopened.");
+}
+
+// ---------- Booking diary (Dec 10, 2026 — full diary, reversing the
+// Phase 3 record-only decision) ----------
+
+function parseAppointmentForm(fd: FormData): {
+  referralId: string;
+  specialistName: string;
+  scheduledAt: Date | null;
+  durationMinutes: number;
+  locationId: string | null;
+  location: string;
+} {
+  const durationRaw = Number(formStr(fd, "durationMinutes") || "30");
+  const scheduledRaw = formStr(fd, "scheduledAt");
+  const scheduledAt = scheduledRaw ? new Date(scheduledRaw) : null;
+  return {
+    referralId: formStr(fd, "referralId"),
+    specialistName: formStr(fd, "specialistName"),
+    scheduledAt: scheduledAt && !Number.isNaN(scheduledAt.getTime()) ? scheduledAt : null,
+    durationMinutes: Number.isFinite(durationRaw) ? Math.trunc(durationRaw) : 30,
+    locationId: formStr(fd, "locationId") || null,
+    location: formStr(fd, "location"),
+  };
+}
+
+export async function createAppointmentAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const f = parseAppointmentForm(fd);
+  if (!f.referralId) return { ok: false, message: "Choose a referral first." };
+  if (!f.specialistName) return { ok: false, message: "Say which specialist the appointment is with." };
+  if (!f.scheduledAt) return { ok: false, message: "Pick a date and time for the appointment." };
+  try {
+    await createAppointment(getDb(), ctx, {
+      referralId: f.referralId,
+      specialistName: f.specialistName,
+      scheduledAt: f.scheduledAt,
+      durationMinutes: f.durationMinutes,
+      locationId: f.locationId,
+      location: f.location || undefined,
+    });
+    revalidatePath("/app/appointments");
+    revalidatePath(`/app/clinics/referrals/${f.referralId}`);
+    return okState(`Appointment booked — see it in the diary.`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function updateAppointmentAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  if (!id) return { ok: false, message: "Choose an appointment first." };
+  const f = parseAppointmentForm(fd);
+  if (!f.specialistName) return { ok: false, message: "Say which specialist the appointment is with." };
+  if (!f.scheduledAt) return { ok: false, message: "Pick a date and time for the appointment." };
+  try {
+    await updateAppointment(getDb(), ctx, id, {
+      specialistName: f.specialistName,
+      scheduledAt: f.scheduledAt,
+      durationMinutes: f.durationMinutes,
+      locationId: f.locationId,
+      location: f.location || undefined,
+    });
+    revalidatePath("/app/appointments");
+    revalidatePath(`/app/appointments/${id}`);
+    return okState("Appointment updated.");
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function setAppointmentStatusAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const id = formStr(fd, "id");
+  const status = formStr(fd, "status");
+  if (!id || !status) return { ok: false, message: "Choose an appointment and a status." };
+  try {
+    await setAppointmentStatus(getDb(), ctx, id, status);
+    revalidatePath("/app/appointments");
+    revalidatePath(`/app/appointments/${id}`);
+    return okState(`Appointment marked ${status === "no-show" ? "no-show" : status}.`);
+  } catch (e) {
+    return toActionState(e);
+  }
 }
 
 // ---------- Observations + handovers (Phase 4) ----------

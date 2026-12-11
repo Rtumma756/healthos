@@ -146,6 +146,7 @@ model Location {
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
   ltcResidentReferences LtcResidentReference[]
+  appointments        ClinicAppointmentReference[] @relation("AppointmentRoom")
 
   @@unique([facilityId, name])
   @@index([organizationId])
@@ -1041,6 +1042,13 @@ model ClinicAppointmentReference {
   referral       ClinicReferral @relation(fields: [referralId], references: [id], onDelete: Cascade)
   specialistName String
   scheduledAt    DateTime
+  // Booking-diary fields (Dec 10, 2026 — user reversed the Phase 3
+  // record-only decision): how long the slot lasts, and which room it
+  // sits in. `location` stays as the free-text fallback for slots
+  // reported without a room ("Riverside Clinic — Cardiology").
+  durationMinutes Int      @default(30)
+  locationId      String?  @db.Uuid
+  locationRef     Location? @relation("AppointmentRoom", fields: [locationId], references: [id], onDelete: SetNull)
   location       String?
   status         String         @default("booked") // booked | completed | cancelled | no-show (admin-recorded only)
   createdById    String?        @db.Uuid
@@ -1050,6 +1058,8 @@ model ClinicAppointmentReference {
 
   @@index([organizationId])
   @@index([referralId])
+  @@index([locationId])
+  @@index([organizationId, scheduledAt])
   @@map("clinic_appointment_references")
 }
 
