@@ -55,6 +55,19 @@ export function hashPassword(plain: string): string {
   return bcrypt.hashSync(plain, bcryptRounds());
 }
 
+// Password rule for self-registration (Dec 10): there was no prior
+// rule in this file — only bcrypt hashing — so this is the rule now:
+// at least 12 characters. Plain-words error, never a stack trace.
+export const MIN_PASSWORD_LENGTH = 12;
+
+export function validatePassword(plain: string): string | null {
+  if (!plain || plain.trim().length === 0) return "Enter a password.";
+  if (plain.length < MIN_PASSWORD_LENGTH) {
+    return `Your password needs at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  return null;
+}
+
 export function verifyPassword(plain: string, hash: string): boolean {
   return bcrypt.compareSync(plain, hash);
 }
@@ -153,6 +166,13 @@ export type SignInResult =
   | { ok: true; needsMfa: true; token: string }
   | { ok: true; needsMfa: false; token: string };
 
+// Plain-words rejection for an account still waiting for approval.
+// Every other failure (unknown email, wrong password, suspended,
+// rejected) stays the generic message so sign-in never reveals
+// whether an email has an account or what happened to it.
+export const PENDING_SIGNIN_MESSAGE =
+  "Your account is waiting for approval. An Organization Admin will review it, then you can sign in.";
+
 export async function signIn(
   db: PrismaClient,
   email: string,
@@ -160,7 +180,9 @@ export async function signIn(
   opts: { userAgent?: string; ipAddress?: string } = {},
 ): Promise<SignInResult> {
   const user = await db.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-  if (!user || user.status !== "active") return { ok: false, error: "Invalid email or password." };
+  if (!user) return { ok: false, error: "Invalid email or password." };
+  if (user.status === "pending") return { ok: false, error: PENDING_SIGNIN_MESSAGE };
+  if (user.status !== "active") return { ok: false, error: "Invalid email or password." };
   if (!verifyPassword(password, user.passwordHash)) return { ok: false, error: "Invalid email or password." };
   const { token } = await createSession(db, user.id, opts);
   if (user.mfaEnabled) {

@@ -53,7 +53,7 @@ export async function makeUser(
 /** SessionContext-shaped object for service calls (bypasses cookie auth). */
 export function ctxFor(user: { id: string; organizationId: string; email: string; name: string; mfaEnabled: boolean }, roles: string[]): SessionContext {
   return {
-    user: { ...user, status: "active", passwordHash: "", mfaSecret: null, createdAt: new Date(), updatedAt: new Date(), roles },
+    user: { ...user, status: "active", passwordHash: "", registrationRequest: null, mfaSecret: null, createdAt: new Date(), updatedAt: new Date(), roles },
     mfaPending: false,
   };
 }

@@ -73,6 +73,7 @@ import {
   updateReferral,
 } from "./services/referrals";
 import { markAllNotificationsRead, markNotificationRead } from "./services/notifications";
+import { approveRegistration, rejectRegistration } from "./services/registration";
 import { getInboxItems, relatedLinkForInboxItem } from "./services/inbox";
 import {
   closeObservation,
@@ -1047,6 +1048,43 @@ export async function transferVoiceCallAction(_prev: ActionState, fd: FormData):
     await transferVoiceCall(getDb(), ctx, callId, { type, target });
     revalidatePath(`/app/voice/calls/${callId}`);
     return okState(`Call transferred (${type}) to ${target} — the briefing is on the call detail.`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+// ---------- Self-registration review (Dec 10) ----------
+// Approve / reject a pending account from /app/organizations. The
+// service enforces the Organization Admin gate and writes the audit
+// event in the same transaction as the status change.
+
+export async function approveRegistrationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const userId = formStr(fd, "userId");
+  const role = formStr(fd, "role");
+  if (!userId) return { ok: false, message: "Choose an account to approve." };
+  try {
+    const result = await approveRegistration(getDb(), ctx, userId, role || undefined);
+    if (!result.ok) return { ok: false, message: result.error };
+    revalidatePath("/app/organizations");
+    return okState(`Account approved — signed in with the ${result.role} role after setting up two-factor sign-in.`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function rejectRegistrationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const userId = formStr(fd, "userId");
+  const reason = formStr(fd, "reason");
+  if (!userId) return { ok: false, message: "Choose an account to reject." };
+  try {
+    const result = await rejectRegistration(getDb(), ctx, userId, reason || undefined);
+    if (!result.ok) return { ok: false, message: result.error };
+    revalidatePath("/app/organizations");
+    return okState("Account rejected — it cannot sign in. The person can ask again with a new request.");
   } catch (e) {
     return toActionState(e);
   }

@@ -175,7 +175,11 @@ model User {
   name           String
   email          String       @unique
   passwordHash   String
-  status         String       @default("active") // active | invited | suspended
+  status         String       @default("active") // active | invited | suspended | pending | rejected
+  // Self-registration (Dec 10): the facility/organisation the applicant
+  // asked to join, as typed on the sign-up form. Shown to the admin on
+  // the approval review; null for admin-provisioned accounts.
+  registrationRequest String?
   // MFA is REQUIRED for org users. mfaSecret is encrypted at rest
   // (AES-256-GCM, key from MFA_ENCRYPTION_KEY); null until enrolled.
   mfaEnabled     Boolean      @default(false)
