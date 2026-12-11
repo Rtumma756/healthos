@@ -9,6 +9,7 @@ import { facilityIdsFor } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { scenarioList } from "@/lib/voice/scenarios";
+import { transcriptionStatus } from "@/lib/voice/transcription";
 import { VoiceWizard } from "./voice-wizard";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ export default async function NewVoiceCallPage() {
           facilities={facilities.map((f) => ({ id: f.id, name: f.name, kind: f.kind }))}
           scenarios={scenarioList()}
           agentsByFacility={agentsByFacility}
+          transcriptionConfigured={transcriptionStatus().configured}
         />
       )}
     </div>

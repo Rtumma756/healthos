@@ -31,10 +31,12 @@ export function VoiceWizard({
   facilities,
   scenarios,
   agentsByFacility,
+  transcriptionConfigured,
 }: {
   facilities: WizardFacility[];
   scenarios: WizardScenario[];
   agentsByFacility: Record<string, string[]>;
+  transcriptionConfigured: boolean;
 }) {
   const [step, setStep] = useState(1);
   const [facilityId, setFacilityId] = useState(facilities[0]?.id ?? "");
@@ -44,6 +46,28 @@ export function VoiceWizard({
   const [messageText, setMessageText] = useState("");
   const [callerName, setCallerName] = useState("");
   const [voiceError, setVoiceError] = useState("");
+  const [uploadState, setUploadState] = useState("");
+
+  async function uploadForTranscription(file: File) {
+    setUploadState("Transcribing…");
+    setVoiceError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/voice/transcribe", { method: "POST", body: form });
+      const json = (await res.json()) as { text?: string; error?: string };
+      if (!res.ok) {
+        setUploadState("");
+        setVoiceError(json.error ?? "Transcription failed — check the text yourself or type the message.");
+        return;
+      }
+      setMessageText((prev) => (prev ? `${prev.trim()} ${json.text ?? ""}` : (json.text ?? "")));
+      setUploadState("Transcribed — check the text below before sending it for review.");
+    } catch {
+      setUploadState("");
+      setVoiceError("Transcription failed — the recording could not be sent. Type the message instead.");
+    }
+  }
   const playTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   // The Phase 5 server actions take (prev, formData); the wizard
   // forms submit through useActionState like ActionForm does.
@@ -213,6 +237,24 @@ export function VoiceWizard({
               </div>
               {dictation.listening && dictation.heardSoFar ? <p className="mt-2 text-sm text-ink-2">Heard: {dictation.heardSoFar}</p> : null}
               {!dictation.supported ? <p className="mt-2 text-sm text-ink-2">Speech recognition is not available in this browser — type the message instead.</p> : null}
+              <div className="mt-3">
+                <label htmlFor="wiz-upload" className="mb-1 block text-sm font-semibold">Or upload a recording to transcribe (real transcription)</label>
+                {transcriptionConfigured ? (
+                  <input
+                    id="wiz-upload"
+                    type="file"
+                    accept="audio/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void uploadForTranscription(file);
+                    }}
+                    className="hos-field max-w-md"
+                  />
+                ) : (
+                  <p className="text-sm text-ink-2">Server transcription is not configured — no Groq key in server env. Record in the browser above, or type the message. An uploaded recording would wait for a person to transcribe it.</p>
+                )}
+                {uploadState ? <p className="mt-2 text-sm text-ink-2">{uploadState}</p> : null}
+              </div>
               <label htmlFor="wiz-caller" className="mb-1 mt-4 block text-sm font-semibold">Caller name (as given)</label>
               <input
                 id="wiz-caller"

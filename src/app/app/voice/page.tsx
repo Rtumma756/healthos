@@ -69,7 +69,7 @@ export default async function VoicePage({
     <div>
       <PageHeader
         title="Voice"
-        sub="Simulated calls — demo data only, no real call is ever placed. Drafts wait for a person to review them before any task is created."
+        sub="Calls and voice messages. Simulated rows are demo data only — no real call was placed. Real rows show their provider (Twilio). Drafts wait for a person to review them before any task is created."
         action={
           canCreate ? (
             <Link href="/app/voice/new" className="inline-flex min-h-12 items-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:no-underline">
@@ -165,7 +165,11 @@ export default async function VoicePage({
                   <td data-label="Status" className="py-2">
                     <span className="flex flex-wrap items-center gap-2">
                       {statusPill(call.status)}
-                      <StatusPill variant="neutral">Simulated</StatusPill>
+                      {call.simulated ? (
+                        <StatusPill variant="neutral">Simulated</StatusPill>
+                      ) : (
+                        <StatusPill variant="info">Real · {call.providerId}</StatusPill>
+                      )}
                     </span>
                   </td>
                 </tr>

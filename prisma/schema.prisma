@@ -66,6 +66,9 @@ model Organization {
   voiceProviderEvents      VoiceProviderEvent[]
   voiceActionLinks         VoiceActionLink[]
   voiceRecordings          VoiceRecording[]
+  voiceAgentPermissions    VoiceAgentPermission[]
+  voiceCallParticipants    VoiceCallParticipant[]
+  voiceDoNotCall           VoiceDoNotCall[]
   documents                Document[]
   aiJobs                   AiProcessingJob[]
   workflowTemplates        WorkflowTemplate[]
@@ -126,6 +129,9 @@ model Facility {
   voiceProviderEvents VoiceProviderEvent[]
   voiceActionLinks    VoiceActionLink[]
   voiceRecordings     VoiceRecording[]
+  voiceAgentPermissions VoiceAgentPermission[]
+  voiceCallParticipants VoiceCallParticipant[]
+  voiceDoNotCall      VoiceDoNotCall[]
 
   @@unique([organizationId, name])
   @@index([organizationId])
@@ -218,6 +224,7 @@ model User {
   approvedOutboundUpdates   IntegrationOutboundUpdate[]  @relation("OutboundApprover")
   voiceOutcomesReviewed     VoiceCallOutcome[]           @relation("VoiceOutcomeReviewer")
   voiceOutcomesOwned        VoiceCallOutcome[]           @relation("VoiceOutcomeOwner")
+  voiceCallParticipations   VoiceCallParticipant[]       @relation("VoiceCallParticipantUser")
 
   @@index([organizationId])
   @@map("users")
@@ -454,11 +461,10 @@ model IntegrationOutboundUpdate {
 // simulated Boolean (all rows simulated in this phase; the flag is the
 // labelling hook for later phases). voice_recordings.storage_reference
 // holds a simulated:// reference only, never bytes.
-// DEFERRED (stated, not silently dropped — spec §3): voice_agent_
-// permissions is NOT built (the shared `voice` resource matrix governs
-// access); voice_call_participants is NOT built (the transfer card on
-// the call detail carries the human participant until a later phase
-// needs a participant table).
+// REAL-VOICE ROUND (Dec 10, 2026): voice_agent_permissions and
+// voice_call_participants — deferred in Phase 5, built now — plus
+// voice_do_not_call (the internal do-not-call list, §7.5 opt-out
+// handling). No other schema change in this round.
 
 model VoiceAgent {
   id                      String            @id @default(uuid()) @db.Uuid
@@ -481,6 +487,7 @@ model VoiceAgent {
 
   phoneNumbers VoicePhoneNumber[]
   calls        VoiceCall[]
+  permissions  VoiceAgentPermission[]
 
   @@index([organizationId])
   @@index([facilityId])
@@ -547,6 +554,7 @@ model VoiceCall {
   providerEvents VoiceProviderEvent[]
   actionLinks    VoiceActionLink[]
   recordings     VoiceRecording[]
+  participants   VoiceCallParticipant[]
 
   @@index([organizationId])
   @@index([facilityId, startedAt])
@@ -701,6 +709,71 @@ model VoiceActionLink {
 
   @@index([voiceCallId])
   @@map("voice_action_links")
+}
+
+// ---------- Real-voice round (Dec 10, 2026) — VOICE-ARCHITECTURE §4 ----------
+// voice_agent_permissions + voice_call_participants (deferred in
+// Phase 5, built now) and voice_do_not_call (internal do-not-call
+// list for §7.5 opt-out handling). Every row carries organizationId +
+// facilityId, RLS as the other voice tables. Additive only.
+
+model VoiceAgentPermission {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId     String     @db.Uuid
+  facility       Facility   @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  voiceAgentId   String     @db.Uuid
+  voiceAgent     VoiceAgent @relation(fields: [voiceAgentId], references: [id], onDelete: Cascade)
+  role           String // role name from the shared role matrix
+  capability     String // answer_calls | make_outbound | transfer | listen_recording | read_transcript | review_extraction | manage_agent
+  allowed        Boolean    @default(true)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([voiceAgentId, role, capability])
+  @@index([organizationId])
+  @@index([voiceAgentId])
+  @@map("voice_agent_permissions")
+}
+
+model VoiceCallParticipant {
+  id              String    @id @default(uuid()) @db.Uuid
+  organizationId  String    @db.Uuid
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId      String    @db.Uuid
+  facility        Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  voiceCallId     String    @db.Uuid
+  voiceCall       VoiceCall @relation(fields: [voiceCallId], references: [id], onDelete: Cascade)
+  participantType String // caller | agent_ai | agent_human | supervisor | transferred_to
+  displayName     String?
+  userId          String?   @db.Uuid
+  user            User?     @relation("VoiceCallParticipantUser", fields: [userId], references: [id], onDelete: SetNull)
+  joinedAt        DateTime  @default(now())
+  leftAt          DateTime?
+
+  @@index([organizationId])
+  @@index([voiceCallId])
+  @@map("voice_call_participants")
+}
+
+model VoiceDoNotCall {
+  id             String     @id @default(uuid()) @db.Uuid
+  organizationId String     @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  facilityId     String?    @db.Uuid
+  facility       Facility?  @relation(fields: [facilityId], references: [id], onDelete: SetNull)
+  e164Number     String
+  source         String     @default("opt_out") // opt_out | dncl | manual
+  reason         String?
+  createdById    String?    @db.Uuid
+  createdAt      DateTime   @default(now())
+  expiresAt      DateTime? // null = kept 3 years per §7.5 (retention job, not this round)
+
+  @@unique([organizationId, e164Number])
+  @@index([organizationId])
+  @@index([e164Number])
+  @@map("voice_do_not_call")
 }
 
 // ---------- Documents + AI processing ----------

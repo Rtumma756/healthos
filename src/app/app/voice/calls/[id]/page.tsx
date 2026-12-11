@@ -102,7 +102,11 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
           <Card className="p-4">
             <div className="flex flex-wrap items-center gap-2">
               {statusPill(call.status)}
-              <StatusPill variant="neutral">Simulated</StatusPill>
+              {call.simulated ? (
+                <StatusPill variant="neutral">Simulated</StatusPill>
+              ) : (
+                <StatusPill variant="info">Real · {call.providerId}</StatusPill>
+              )}
               {outcome && !reviewed ? <StatusPill variant="warning">Draft needs review</StatusPill> : null}
               {reviewed ? <StatusPill variant="success">Reviewed — {reviewed}</StatusPill> : null}
             </div>
@@ -118,13 +122,15 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
             <h2 className="text-h2">Transcript</h2>
             {call.transcripts.length === 0 ? (
               <p className="mt-2 text-sm text-ink-2">
-                No transcript was retained for this call — the caller refused recording, so nothing was kept.
+                {call.transcriptionStatus === "failed"
+                  ? "Transcription failed for this call — nothing was transcribed, and a person must review it from the call log. It is never presented as transcribed."
+                  : "No transcript was retained for this call — the caller refused recording, so nothing was kept."}
               </p>
             ) : (
               <ol className="mt-2 space-y-2 text-sm">
                 {call.transcripts.map((turn) => (
                   <li key={turn.id} className="rounded-md border border-border p-3">
-                    <p className="font-semibold">{turn.speaker === "agent" ? "Assistant (simulated)" : "Caller"}</p>
+                    <p className="font-semibold">{turn.speaker === "agent" ? (call.simulated ? "Assistant (simulated)" : "Assistant") : turn.speaker === "human" ? "Person" : "Caller"}</p>
                     <p className="mt-1">{turn.text}</p>
                     <p className="mt-1 text-ink-2">Confidence {Math.round((turn.confidence ?? 0) * 100)}%</p>
                   </li>
@@ -331,7 +337,7 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
             <dl className="mt-2 space-y-2 text-sm">
               <div><dt className="text-ink-2">Agent</dt><dd className="font-semibold">{call.voiceAgent?.name ?? "—"}</dd></div>
               <div><dt className="text-ink-2">Phone number</dt><dd>{call.phoneNumber?.e164Number ?? call.callerNumber ?? "—"}</dd></div>
-              <div><dt className="text-ink-2">Provider</dt><dd>Simulated — no real call, no real number</dd></div>
+              <div><dt className="text-ink-2">Provider</dt><dd>{call.simulated ? "Simulated — no real call, no real number" : `Real — ${call.providerId}`}</dd></div>
               <div><dt className="text-ink-2">Facility</dt><dd>{call.facility?.name ?? "—"}</dd></div>
               <div><dt className="text-ink-2">Recording</dt><dd className="break-all">{recording ? recording.storageReference : "None retained"}</dd></div>
               <div>
@@ -342,8 +348,23 @@ export default async function VoiceCallDetailPage({ params }: { params: Promise<
           </Card>
           <Card className="p-4">
             <h2 className="text-h2">People</h2>
+            {call.participants && call.participants.length > 0 ? (
+              <ul className="mt-2 space-y-1 text-sm">
+                {call.participants.map((p) => (
+                  <li key={p.id}>
+                    <span className="font-semibold">{p.participantType.replace("_", " ")}</span>: {p.user?.name ?? p.displayName ?? "—"}
+                    {p.leftAt ? <span className="text-ink-2"> · left {formatDateTime(p.leftAt)}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-sm text-ink-2">No participants recorded for this call yet.</p>
+            )}
             <p className="mt-2 text-sm text-ink-2">
-              Caller names and numbers in Voice are simulated demo data. The review queue is for a Facility Manager or Organization Admin — no draft becomes a task until one of them confirms it.
+              {call.simulated
+                ? "Caller names and numbers in Voice are simulated demo data. "
+                : "This is a real call — handle its details under the facility's privacy rules. "}
+              The review queue is for a Facility Manager or Organization Admin — no draft becomes a task until one of them confirms it.
             </p>
           </Card>
         </aside>
