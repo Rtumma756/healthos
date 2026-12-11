@@ -21,16 +21,26 @@ const TEAM_ID = "team_RioNrdga3Q1JDQxnbYBPW1HM";
 const PROJECT_ID = "prj_gnz5OrzM41prXNtKpfTOWSza0Hcw";
 const VERCEL_CLI = "/opt/hatch/bin/vercel";
 
+// The connector CLI takes arguments on the command line and a single argv
+// is capped at 128 KB, so a file whose base64 exceeds that cannot be
+// passed to upload_file (spawn E2BIG). 80,000 bytes of file keeps the
+// base64 (~107 KB) plus JSON overhead under the cap. Nothing the Vercel
+// build needs is that big: the >80 KB files in this repo are QA
+// screenshots, evidence images, the design reference, the seed script
+// (never run at build time), QUALITY-BAR.md, and package-lock.json.
+const MAX_UPLOAD_BYTES = 80000;
+
 // Source only — never node_modules, build output, git, env files, tests,
-// or generated artifacts (tsconfig.tsbuildinfo, next-env.d.ts).
-const EXCLUDE_DIRS = new Set(["node_modules", ".next", ".git", ".vercel", "tests"]);
+// docs/evidence (markdown + screenshots, not needed at runtime), or
+// generated artifacts (tsconfig.tsbuildinfo, next-env.d.ts).
+const EXCLUDE_DIRS = new Set([
+  "node_modules", ".next", ".git", ".vercel", "tests",
+  "docs", "qa-evidence-fixround-prod",
+]);
 const EXCLUDE_FILES = new Set([
   ".env", ".env.local", "tsconfig.tsbuildinfo", "next-env.d.ts", "package-lock.json",
+  "reference-hero.jpg", "prisma/seed.ts", "QUALITY-BAR.md",
 ]);
-// package-lock.json (328 KB) is also excluded: the connector CLI takes
-// arguments on the command line and a single argv is capped at 128 KB, so
-// its base64 (~437 KB) cannot be passed to upload_file (spawn E2BIG).
-// Vercel installs from package.json instead.
 
 function listFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -39,7 +49,12 @@ function listFiles(dir, out = []) {
     if (entry.isDirectory()) {
       if (!EXCLUDE_DIRS.has(entry.name)) listFiles(full, out);
     } else if (!EXCLUDE_FILES.has(rel) && !EXCLUDE_FILES.has(entry.name)) {
-      out.push(rel);
+      const size = fs.statSync(full).size;
+      if (size > MAX_UPLOAD_BYTES) {
+        console.log(`  SKIP ${rel} (${size} bytes — over argv cap, not needed for build)`);
+      } else {
+        out.push(rel);
+      }
     }
   }
   return out;
@@ -87,37 +102,44 @@ async function callToolWithRetry(name, args, attempts = 5) {
   throw lastErr;
 }
 
-const files = listFiles(ROOT).sort();
-console.log(`Uploading ${files.length} files (package-lock.json excluded — see note above)...`);
-const deploymentFiles = [];
-for (const rel of files) {
-  const buf = fs.readFileSync(path.join(ROOT, rel));
-  const sha = createHash("sha1").update(buf).digest("hex");
-  const res = await callToolWithRetry("upload_file", {
-    teamId: TEAM_ID,
-    xVercelDigest: sha,
-    contentLength: buf.length,
-    requestBody: buf.toString("base64"),
-  });
-  if (res?.error) throw new Error(`upload_file failed for ${rel}: ${JSON.stringify(res).slice(0, 300)}`);
-  deploymentFiles.push({ file: rel, sha, size: buf.length });
-}
-console.log(`Uploaded ${deploymentFiles.length} files.`);
+async function main() {
+  const files = listFiles(ROOT).sort();
+  console.log(`Uploading ${files.length} files...`);
+  const deploymentFiles = [];
+  for (const rel of files) {
+    const buf = fs.readFileSync(path.join(ROOT, rel));
+    const sha = createHash("sha1").update(buf).digest("hex");
+    const res = await callToolWithRetry("upload_file", {
+      teamId: TEAM_ID,
+      xVercelDigest: sha,
+      contentLength: buf.length,
+      requestBody: buf.toString("base64"),
+    });
+    if (res?.error) throw new Error(`upload_file failed for ${rel}: ${JSON.stringify(res).slice(0, 300)}`);
+    deploymentFiles.push({ file: rel, sha, size: buf.length });
+  }
+  console.log(`Uploaded ${deploymentFiles.length} files.`);
 
-const TARGET = process.env.TARGET === "production" ? "production" : "preview";
-console.log(`Creating ${TARGET} deployment...`);
-// NOTE: the Vercel API rejects target:"preview" (400: target should be
-// 'production', 'staging', or a custom environment identifier). A Preview
-// deployment is what you get when `target` is OMITTED from the body.
-const body = {
-  name: "healthos",
-  ...(TARGET === "production" ? { target: "production" } : {}),
-  files: deploymentFiles,
-  projectSettings: { framework: "nextjs" },
-  project: PROJECT_ID,
-};
-const dep = await callTool("create_deployment", { teamId: TEAM_ID, requestBody: body });
-console.log(JSON.stringify(dep, null, 2).slice(0, 3000));
-const inner = dep?.result?.deployment || dep?.deployment || dep;
-console.log("deployment:", inner?.id);
-console.log("url:", inner?.url ? `https://${inner.url}` : "(see above)");
+  const TARGET = process.env.TARGET === "production" ? "production" : "preview";
+  console.log(`Creating ${TARGET} deployment...`);
+  // NOTE: the Vercel API rejects target:"preview" (400: target should be
+  // 'production', 'staging', or a custom environment identifier). A Preview
+  // deployment is what you get when `target` is OMITTED from the body.
+  const body = {
+    name: "healthos",
+    ...(TARGET === "production" ? { target: "production" } : {}),
+    files: deploymentFiles,
+    projectSettings: { framework: "nextjs" },
+    project: PROJECT_ID,
+  };
+  const dep = await callTool("create_deployment", { teamId: TEAM_ID, requestBody: body });
+  console.log(JSON.stringify(dep, null, 2).slice(0, 3000));
+  const inner = dep?.result?.deployment || dep?.deployment || dep;
+  console.log("deployment:", inner?.id);
+  console.log("url:", inner?.url ? `https://${inner.url}` : "(see above)");
+}
+
+main().catch((e) => {
+  console.error("DEPLOY FAILED:", e.message.slice(0, 1000));
+  process.exit(1);
+});
