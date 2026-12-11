@@ -16,6 +16,7 @@ const CRUMB_LABELS: Record<string, string> = {
   inbox: "Inbox",
   clinics: "Clinic Operations",
   referrals: "Referral",
+  residents: "Residents",
   reports: "Reports",
   documents: "Documents",
   integrations: "Integrations",
