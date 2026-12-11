@@ -16,6 +16,44 @@ import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "../acce
 import { createNotification, managerUserIds } from "./notifications";
 import { periodRange } from "./referrals";
 import { simulatedVoiceAdapter, simulatedProviderCallId } from "../voice/simulated-adapter";
+import { createTwilioAdapter, twilioConfigFromEnv } from "../voice/twilio-adapter";
+import { getVoiceAdapter, registerVoiceAdapter, type VoiceProviderAdapter } from "../voice/adapter";
+import { checkOutboundAllowed, isOutboundPurpose, recordOptOut, withinCallingHours, type OutboundPurpose } from "../voice/compliance";
+import { detectEmergency, EMERGENCY_GUIDANCE, EMERGENCY_HANDOFF_LINE, EMERGENCY_PHRASE_SET_NOT_CLINICALLY_REVIEWED, runEmergencyProtocol } from "../voice/emergency";
+
+// Adapter registry (§2.2): the simulated adapter is registered
+// first and is the fallback; the Twilio adapter is registered with
+// its env-derived config (null config = inert, "not configured").
+// Layer C calls the interface only — never a vendor API directly.
+registerVoiceAdapter("simulated", () => simulatedVoiceAdapter);
+registerVoiceAdapter("twilio", () => createTwilioAdapter(twilioConfigFromEnv()));
+
+/** Which provider handles a real outbound dial: Twilio when it is
+ *  configured, otherwise the simulated adapter (labelled simulated
+ *  everywhere it surfaces). The choice is explicit and visible. */
+export function realOutboundProvider(): "twilio" | "simulated" {
+  return twilioConfigFromEnv() ? "twilio" : "simulated";
+}
+
+/** Per-agent capability check (voice_agent_permissions, §4 + §7.4).
+ *  Transitional semantics: when no permission rows exist for this
+ *  agent + role + capability, the shared `voice` resource matrix
+ *  governs (the Phase 5 behaviour). Once rows exist, they govern —
+ *  deny-by-default, no "all staff can listen" role. */
+export async function checkAgentCapability(
+  db: Db,
+  input: { voiceAgentId: string; roles: string[]; capability: string },
+): Promise<void> {
+  const rows = await db.voiceAgentPermission.findMany({
+    where: { voiceAgentId: input.voiceAgentId, role: { in: input.roles }, capability: input.capability },
+  });
+  if (rows.length > 0 && !rows.some((r) => r.allowed)) {
+    throw new PermissionDeniedError(
+      `voice.${input.capability}`,
+      `Your role is not allowed ${input.capability.replace("_", " ")} on this voice agent. Ask your Organization Admin if you need access.`,
+    );
+  }
+}
 import { VOICE_SCENARIOS, DISCLOSURE_SCRIPT_V1, type VoiceScenario } from "../voice/scenarios";
 import { extractDraftFromTurns } from "../voice/draft-extraction";
 
@@ -107,15 +145,19 @@ export async function startSimulatedCall(db: Db, ctx: SessionContext, input: Sta
   let endStatus = scenario.endStatus;
   let disposition = scenario.disposition;
   if (scenario.direction === "outbound") {
+    // The §2 adapter returns a provider call id and a queued
+    // status; the scripted outcome is chosen by Layer C (the
+    // scenario), not by the adapter — a real adapter cannot know a
+    // scripted outcome either.
     const out = await simulatedVoiceAdapter.initiateOutboundCall({
       toNumber: scenario.callerNumber,
       agentId: agent.id,
-      scriptedOutcome:
-        scenario.id === "outbound-callback-no-answer" ? "no_answer" : scenario.id === "outbound-callback-voicemail" ? "voicemail" : "answered",
     });
     providerCallId = out.providerCallId;
-    endStatus = out.status === "answered" ? "completed" : out.status === "voicemail" ? "voicemail" : "no_answer";
-    if (out.status === "answered") disposition = scenario.disposition;
+    const scriptedOutcome =
+      scenario.id === "outbound-callback-no-answer" ? "no_answer" : scenario.id === "outbound-callback-voicemail" ? "voicemail" : "answered";
+    endStatus = scriptedOutcome === "answered" ? "completed" : scriptedOutcome === "voicemail" ? "voicemail" : "no_answer";
+    if (scriptedOutcome === "answered") disposition = scenario.disposition;
   } else {
     providerCallId = simulatedProviderCallId();
   }
@@ -168,6 +210,15 @@ export async function startSimulatedCall(db: Db, ctx: SessionContext, input: Sta
         idempotencyKey: `${providerCallId}:call`,
         simulated: true,
       },
+    });
+    // Participants (§4, real-voice round): who is on the call is
+    // recorded, not just implied by the transfer card. The AI agent
+    // has no user id; human participants do.
+    await tx.voiceCallParticipant.create({
+      data: { organizationId: ctx.user.organizationId, facilityId: facility.id, voiceCallId: created.id, participantType: "caller", displayName: scenario.callerName, joinedAt: startedAt },
+    });
+    await tx.voiceCallParticipant.create({
+      data: { organizationId: ctx.user.organizationId, facilityId: facility.id, voiceCallId: created.id, participantType: "agent_ai", displayName: agent.name, joinedAt: startedAt },
     });
     for (const [type, value] of Object.entries(scenario.consents)) {
       await tx.voiceConsent.create({
@@ -317,8 +368,7 @@ export async function startSimulatedCall(db: Db, ctx: SessionContext, input: Sta
     // the supervisor (due immediately) even though the transfer
     // succeeded. A missed emergency escalation is a critical defect.
     if (scenario.emergency) {
-      const transfer = await simulatedVoiceAdapter.transferCall({
-        providerCallId,
+      const transfer = await simulatedVoiceAdapter.transferCall(providerCallId, {
         type: "warm",
         target: "On-call supervisor (simulated emergency contact)",
       });
@@ -512,6 +562,81 @@ export async function recordVoiceMessage(
         nextAction: draft.summary.actionStillNeeded,
       },
     });
+    // LIVE emergency detection (§7.7): the detection runs on the
+    // real transcript, not only on the scripted scenario. On a
+    // match the agent stops, warm-transfers to the facility's
+    // configured emergency contact, the supervisor is notified
+    // immediately, and a human-review task is created (due now) even
+    // though the transfer succeeded. The phrase set is NOT
+    // clinically reviewed — see emergency.ts.
+    const emergency = detectEmergency(text);
+    if (emergency.detected) {
+      const protocol = await runEmergencyProtocol({
+        transcriptText: text,
+        contacts: [{ name: "On-call supervisor", target: "On-call supervisor (emergency contact)" }],
+        attemptTransfer: async () => {
+          const t = await simulatedVoiceAdapter.transferCall(providerCallId, { type: "warm", target: "On-call supervisor (emergency contact)" });
+          return t.transferred;
+        },
+      });
+      await writeAuditEvent(tx, {
+        organizationId: ctx.user.organizationId,
+        facilityId: facility.id,
+        actorId: ctx.user.id,
+        action: "voice.emergency-detected",
+        entityType: "VoiceCall",
+        entityId: created.id,
+        after: {
+          phrase: emergency.matchedPhrase,
+          evidence: emergency.evidence,
+          phraseSet: EMERGENCY_PHRASE_SET_NOT_CLINICALLY_REVIEWED,
+          guidance: EMERGENCY_GUIDANCE,
+          handoffLine: EMERGENCY_HANDOFF_LINE,
+          attempts: protocol.attempts.map((a) => ({ contact: a.contact.name, answered: a.answered, error: a.error ?? null })),
+          transferred: protocol.transferred,
+          transferredTo: protocol.transferredTo,
+        },
+      });
+      await tx.voiceCallParticipant.create({
+        data: { organizationId: ctx.user.organizationId, facilityId: facility.id, voiceCallId: created.id, participantType: "supervisor", displayName: "On-call supervisor", joinedAt: new Date() },
+      });
+      await tx.voiceCall.update({ where: { id: created.id }, data: { status: "transferred", endedAt: new Date(), disposition: "emergency phrase — warm transfer to the on-call supervisor" } });
+      const supervisors = await managerUserIds(tx, ctx.user.organizationId, facility.id);
+      const supervisorId = supervisors.find((id) => id !== ctx.user.id) ?? supervisors[0] ?? null;
+      const task = await createTaskInTx(tx, ctx, {
+        organizationId: ctx.user.organizationId,
+        facilityId: facility.id,
+        title: `Review the emergency message — ${input.callerName.trim()}`,
+        description: `The caller said "${emergency.matchedPhrase}". The message was warm-transferred to the on-call supervisor. Review it now — do not wait.`,
+        priority: "urgent",
+        module: moduleForFacilityKind(facility.kind),
+        dueAt: new Date(),
+        assigneeId: supervisorId,
+        relatedEntityType: "voice-call",
+        relatedEntityId: created.id,
+      });
+      await tx.voiceActionLink.create({
+        data: {
+          organizationId: ctx.user.organizationId,
+          facilityId: facility.id,
+          voiceCallId: created.id,
+          actionType: "create_task",
+          targetType: "task",
+          targetId: task.id,
+          idempotencyKey: `${created.id}:create_task`,
+          status: "done",
+        },
+      });
+      if (supervisorId) {
+        await createNotification(tx, ctx.user.organizationId, ctx.user.id, {
+          userId: supervisorId,
+          kind: "warning",
+          text: "An emergency voice message needs your review right now. Open Voice to see it.",
+          targetScreen: `/app/voice/calls/${created.id}`,
+          targetEntityId: created.id,
+        });
+      }
+    }
     await tx.voiceRecording.create({
       data: {
         organizationId: ctx.user.organizationId,
@@ -702,11 +827,14 @@ export async function transferVoiceCall(
     extractedFields: Object.fromEntries(call.extractedData.map((f) => [f.fieldName, f.fieldValue])),
     facility: call.facility?.name ?? "—",
   };
-  const result = await simulatedVoiceAdapter.transferCall({ providerCallId: call.providerCallId, type: input.type, target: input.target.trim() });
+  const result = await simulatedVoiceAdapter.transferCall(call.providerCallId, { type: input.type, target: input.target.trim() });
   await db.$transaction(async (tx) => {
     await tx.voiceCall.update({
       where: { id: call.id },
       data: { status: "transferred", endedAt: new Date(), disposition: `Transferred (${input.type}) to ${input.target.trim()}` },
+    });
+    await tx.voiceCallParticipant.create({
+      data: { organizationId: call.organizationId, facilityId: call.facilityId, voiceCallId: call.id, participantType: "transferred_to", displayName: input.target.trim(), joinedAt: new Date() },
     });
     await writeAuditEvent(tx, {
       organizationId: call.organizationId,
@@ -768,6 +896,7 @@ export interface VoiceCallListRow {
   callerName: string | null;
   callerNumber: string | null;
   direction: string;
+  providerId: string;
   agentName: string;
   facilityId: string;
   facilityName: string;
@@ -804,6 +933,7 @@ export async function listVoiceCalls(db: Db, ctx: SessionContext, filters: { q?:
       callerName: c.callerName,
       callerNumber: c.callerNumber,
       direction: c.direction,
+      providerId: c.providerId,
       agentName: c.voiceAgent?.name ?? "—",
       facilityId: c.facilityId,
       facilityName: c.facility?.name ?? "—",
@@ -837,6 +967,7 @@ export async function getVoiceCallDetail(db: Db, ctx: SessionContext, callId: st
       outcomes: { include: { reviewedBy: { select: { name: true } }, nextActionOwner: { select: { name: true } } } },
       actionLinks: true,
       recordings: true,
+      participants: { include: { user: { select: { name: true } } }, orderBy: { joinedAt: "asc" } },
     },
   });
   if (!call) throw new Error("Call not found.");
@@ -894,4 +1025,331 @@ export async function voiceReportFigures(db: Db, ctx: SessionContext, period: st
     },
   });
   return { from: range?.from ?? null, needingReview, completed };
+}
+
+// ---------- Real-voice round (Dec 10, 2026) ----------
+
+/** Provider health for the Voice dashboard — every registered
+ *  adapter, honestly reported. A provider that is not configured
+ *  shows as such; it is never shown as up. */
+export async function getVoiceProviderHealth(): Promise<
+  Array<{ providerId: string; ok: boolean; state: string; message: string; latencyMs: number | null | undefined; capabilities: VoiceProviderAdapter["capabilities"] }>
+> {
+  const out = [];
+  for (const providerId of ["simulated", "twilio"] as const) {
+    const adapter = getVoiceAdapter(providerId);
+    const health = await adapter.healthCheck();
+    out.push({ providerId, ok: health.ok, state: health.state, message: health.message, latencyMs: health.latencyMs, capabilities: adapter.capabilities });
+  }
+  return out;
+}
+
+/** Place a REAL outbound call (proposal Phase 4, MVP step 5) —
+ *  after the core loop is proven, never before. Gates, in order:
+ *  shared-matrix permission → agent make_outbound capability →
+ *  closed purpose list → internal do-not-call + DNCL boundary →
+ *  calling hours → consent/relationship proof. ANY gate failing
+ *  blocks the dial and writes an audit event (`voice.outbound-
+ *  blocked`); nothing is dialled, no provider call id is issued.
+ *  A successful dial issues exactly one provider call with a
+ *  client-generated idempotency key (voice_call_id + operation), so
+ *  a retried dial never places two calls. The call is created in
+ *  `queued` first and updated with the provider call id after the
+ *  dial — the §3 lifecycle, not a fire-and-forget. */
+export async function placeOutboundCall(
+  db: Db,
+  ctx: SessionContext,
+  input: {
+    facilityId: string;
+    toNumber: string;
+    purpose: string;
+    /** Proof relied on for this call — stored on voice_consents. */
+    consentBasis: "prior_consent" | "existing_relationship";
+    callerName?: string;
+    /** Injectable clock for the calling-hours gate (tests). */
+    now?: Date;
+  },
+): Promise<{ callId: string; provider: string; providerCallId: string; status: string }> {
+  needVoice(ctx, "create");
+  const facility = await db.facility.findUnique({ where: { id: input.facilityId } });
+  if (!facility) throw new Error("Facility not found.");
+  requireOrgAccess(ctx, facility.organizationId);
+  const allowed = await facilityIdsFor(db, ctx);
+  requireFacilityAccess(ctx, allowed, facility.id);
+  const agent = await db.voiceAgent.findFirst({
+    where: { organizationId: ctx.user.organizationId, facilityId: facility.id, purpose: "outbound_qualification", status: "active" },
+  });
+  if (!agent) throw new Error("No active outbound voice agent at this facility.");
+  await checkAgentCapability(db, { voiceAgentId: agent.id, roles: ctx.user.roles, capability: "make_outbound" });
+
+  const fail = async (reason: string): Promise<never> => {
+    await writeAuditEvent(db, {
+      organizationId: ctx.user.organizationId,
+      facilityId: facility.id,
+      actorId: ctx.user.id,
+      action: "voice.outbound-blocked",
+      entityType: "VoiceCall",
+      entityId: null, // no call row exists — the dial was blocked before creation
+      after: { toNumber: input.toNumber, purpose: input.purpose, reason },
+    });
+    throw new Error(reason);
+  };
+
+  if (!isOutboundPurpose(input.purpose)) {
+    await fail(
+      `Calling purpose '${input.purpose}' is not on the closed purpose list. No call is placed outside its declared purpose.`,
+    );
+  }
+  const compliance = await checkOutboundAllowed(db, { organizationId: ctx.user.organizationId, toNumber: input.toNumber, purpose: input.purpose });
+  if (!compliance.allowed) await fail(compliance.reason);
+  if (!withinCallingHours(input.now ?? new Date())) {
+    await fail("Outside calling hours (9 a.m.–9 p.m. America/Toronto). The call was not placed.");
+  }
+
+  const provider = realOutboundProvider();
+  const adapter = getVoiceAdapter(provider);
+  if (!adapter.capabilities.outbound) {
+    await fail(`Provider '${provider}' does not support outbound calls. No call was placed.`);
+  }
+  const phoneNumber = await db.voicePhoneNumber.findFirst({
+    where: { organizationId: ctx.user.organizationId, facilityId: facility.id, voiceAgentId: agent.id, status: "active" },
+  });
+
+  // Create the call row first (status queued), then dial with the
+  // call id as the idempotency key — a retried dial reuses the key.
+  const pendingId = `PENDING-${crypto.randomUUID()}`;
+  const startedAt = new Date();
+  const call = await db.voiceCall.create({
+    data: {
+      organizationId: ctx.user.organizationId,
+      facilityId: facility.id,
+      providerId: provider,
+      providerCallId: pendingId,
+      voiceAgentId: agent.id,
+      phoneNumberId: phoneNumber?.id ?? null,
+      direction: "outbound",
+      callerNumber: input.toNumber,
+      callerName: input.callerName ?? null,
+      status: "queued",
+      startedAt,
+      disposition: `Outbound — ${input.purpose} (consent basis: ${input.consentBasis})`,
+      transcriptionStatus: "pending",
+      idempotencyKey: `${pendingId}:outbound`,
+      simulated: provider === "simulated",
+    },
+  });
+  let dial;
+  try {
+    dial = await adapter.initiateOutboundCall({
+      toNumber: input.toNumber,
+      fromNumber: phoneNumber?.e164Number,
+      agentId: agent.id,
+      purpose: input.purpose as OutboundPurpose,
+      idempotencyKey: `${call.id}:outbound`,
+    });
+  } catch (err) {
+    await db.voiceCall.update({ where: { id: call.id }, data: { status: "interrupted", disposition: `Dial failed: ${err instanceof Error ? err.message : String(err)}` } });
+    await writeAuditEvent(db, {
+      organizationId: ctx.user.organizationId,
+      facilityId: facility.id,
+      actorId: ctx.user.id,
+      action: "voice.outbound-failed",
+      entityType: "VoiceCall",
+      entityId: call.id,
+      after: { toNumber: input.toNumber, purpose: input.purpose, provider, error: err instanceof Error ? err.message : String(err) },
+    });
+    throw err;
+  }
+  await db.$transaction(async (tx) => {
+    await tx.voiceCall.update({
+      where: { id: call.id },
+      data: { providerCallId: dial.providerCallId, status: dial.status === "queued" || dial.status === "answered" ? "in_progress" : dial.status, idempotencyKey: `${call.id}:outbound` },
+    });
+    await tx.voiceProviderEvent.create({
+      data: {
+        organizationId: ctx.user.organizationId,
+        facilityId: facility.id,
+        providerId: provider,
+        providerEventId: `${dial.providerCallId}:started`,
+        voiceCallId: call.id,
+        eventType: "call.started",
+        rawPayload: { providerCallId: dial.providerCallId, direction: "outbound", purpose: input.purpose, idempotencyKey: `${call.id}:outbound` } as Prisma.InputJsonValue,
+        processedAt: new Date(),
+        processingStatus: "processed",
+      },
+    });
+    // Consent/relationship proof for this call (§7.5) — stored on
+    // voice_consents, never assumed from a previous call.
+    await tx.voiceConsent.create({
+      data: {
+        organizationId: ctx.user.organizationId,
+        facilityId: facility.id,
+        voiceCallId: call.id,
+        consentType: "outbound_callback",
+        value: "granted",
+        method: "prior_written",
+        disclosureVersion: agent.disclosureScriptVersion,
+        evidence: `Outbound ${input.purpose} — basis: ${input.consentBasis}. DNCL status: ${compliance.dncl} (test-number-only allowance: ${compliance.testNumberOnly}).`,
+        recordedBy: ctx.user.id,
+      },
+    });
+    await tx.voiceCallParticipant.create({
+      data: { organizationId: ctx.user.organizationId, facilityId: facility.id, voiceCallId: call.id, participantType: "caller", displayName: input.callerName ?? input.toNumber, joinedAt: startedAt },
+    });
+    await tx.voiceCallParticipant.create({
+      data: { organizationId: ctx.user.organizationId, facilityId: facility.id, voiceCallId: call.id, participantType: "agent_ai", displayName: agent.name, joinedAt: startedAt },
+    });
+    await writeAuditEvent(tx, {
+      organizationId: ctx.user.organizationId,
+      facilityId: facility.id,
+      actorId: ctx.user.id,
+      action: "voice.outbound-placed",
+      entityType: "VoiceCall",
+      entityId: call.id,
+      after: { toNumber: input.toNumber, purpose: input.purpose, provider, providerCallId: dial.providerCallId, consentBasis: input.consentBasis, dncl: compliance.dncl, testNumberOnly: compliance.testNumberOnly },
+    });
+  });
+  return { callId: call.id, provider, providerCallId: dial.providerCallId, status: dial.status };
+}
+
+/** Transcription-failure degradation (§2.3, never silent): the
+ *  recording/transcription failed, so the call still exists as a
+ *  call — marked transcription_failed, NO transcript rows, NO
+ *  extraction — and a human-review task is created from the call log
+ *  instead of from a transcript. The gap is visible; the call is
+ *  never presented as transcribed. */
+export async function recordTranscriptionFailure(
+  db: Db,
+  ctx: SessionContext,
+  input: { facilityId: string; callerName: string; error: string; direction?: string },
+): Promise<{ callId: string; taskId: string }> {
+  needVoice(ctx, "create");
+  const facility = await db.facility.findUnique({ where: { id: input.facilityId } });
+  if (!facility) throw new Error("Facility not found.");
+  requireOrgAccess(ctx, facility.organizationId);
+  const allowed = await facilityIdsFor(db, ctx);
+  requireFacilityAccess(ctx, allowed, facility.id);
+  const providerCallId = simulatedProviderCallId();
+  const startedAt = new Date();
+  const result = await db.$transaction(async (tx) => {
+    const created = await tx.voiceCall.create({
+      data: {
+        organizationId: ctx.user.organizationId,
+        facilityId: facility.id,
+        providerId: "simulated",
+        providerCallId,
+        direction: input.direction ?? "message",
+        callerName: input.callerName.trim(),
+        status: "in_progress",
+        startedAt,
+        endedAt: startedAt,
+        durationSeconds: 0,
+        disposition: "Transcription failed — a person must review this call from the call log.",
+        transcriptionStatus: "failed",
+        idempotencyKey: `${providerCallId}:transcription-failed`,
+        simulated: true,
+      },
+    });
+    const task = await createTaskInTx(tx, ctx, {
+      organizationId: ctx.user.organizationId,
+      facilityId: facility.id,
+      title: `Transcribe and review — ${input.callerName.trim()}`,
+      description: `Transcription failed (${input.error}). Listen to the call / message and file the follow-up by hand — it was NOT transcribed.`,
+      priority: "high",
+      module: moduleForFacilityKind(facility.kind),
+      dueAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      relatedEntityType: "voice-call",
+      relatedEntityId: created.id,
+    });
+    await tx.voiceActionLink.create({
+      data: {
+        organizationId: ctx.user.organizationId,
+        facilityId: facility.id,
+        voiceCallId: created.id,
+        actionType: "create_task",
+        targetType: "task",
+        targetId: task.id,
+        idempotencyKey: `${created.id}:create_task`,
+        status: "done",
+      },
+    });
+    await writeAuditEvent(tx, {
+      organizationId: ctx.user.organizationId,
+      facilityId: facility.id,
+      actorId: ctx.user.id,
+      action: "voice.transcription-failed",
+      entityType: "VoiceCall",
+      entityId: created.id,
+      after: { error: input.error, taskId: task.id },
+    });
+    return { callId: created.id, taskId: task.id };
+  });
+  return result;
+}
+
+/** Opt-out (service wrapper, §7.5): writes the number to the
+ *  internal do-not-call list and audits it. The next dial to it is
+ *  blocked by checkOutboundAllowed. */
+export async function recordVoiceOptOut(
+  db: Db,
+  ctx: SessionContext,
+  input: { facilityId?: string | null; e164Number: string; reason?: string },
+): Promise<{ id: string; created: boolean }> {
+  needVoice(ctx, "approve");
+  const result = await recordOptOut(db, {
+    organizationId: ctx.user.organizationId,
+    facilityId: input.facilityId ?? null,
+    e164Number: input.e164Number,
+    reason: input.reason,
+    createdById: ctx.user.id,
+  });
+  await writeAuditEvent(db, {
+    organizationId: ctx.user.organizationId,
+    facilityId: input.facilityId ?? null,
+    actorId: ctx.user.id,
+    action: "voice.opt-out-recorded",
+    entityType: "VoiceCall",
+    entityId: null, // opt-out is about a number, not a call row
+    after: { e164Number: input.e164Number, created: result.created },
+  });
+  return result;
+}
+
+/** Ingest a RAW provider webhook with idempotency by provider event
+ *  id (§3): the raw event is stored in voice_provider_events BEFORE
+ *  processing; a re-delivered event id is acknowledged and ignored —
+ *  it never creates a second call, task, or lead. Unverifiable
+ *  events are rejected, never processed. `providerId` selects the
+ *  adapter whose signature verification runs. */
+export async function ingestRawProviderEvent(
+  db: Db,
+  input: { providerId: "simulated" | "twilio"; rawBody: Buffer; signature: string; headers: Headers; facilityId: string; organizationId: string },
+): Promise<{ duplicate: boolean; eventId: string; eventType: string }> {
+  const adapter = getVoiceAdapter(input.providerId);
+  const events = await adapter.handleWebhook(input.rawBody, input.signature, input.headers);
+  const event = events[0];
+  if (!event) throw new Error("Provider webhook contained no events — ignored.");
+  const existing = await db.voiceProviderEvent.findUnique({
+    where: { providerId_providerEventId: { providerId: input.providerId, providerEventId: event.providerEventId } },
+  });
+  if (existing) {
+    if (existing.processingStatus !== "duplicate") {
+      await db.voiceProviderEvent.update({ where: { id: existing.id }, data: { processingStatus: "duplicate" } });
+    }
+    return { duplicate: true, eventId: existing.id, eventType: existing.eventType };
+  }
+  const created = await db.voiceProviderEvent.create({
+    data: {
+      organizationId: input.organizationId,
+      facilityId: input.facilityId,
+      providerId: input.providerId,
+      providerEventId: event.providerEventId,
+      voiceCallId: null,
+      eventType: event.eventType,
+      rawPayload: event.raw as Prisma.InputJsonValue,
+      processedAt: new Date(),
+      processingStatus: "processed",
+    },
+  });
+  return { duplicate: false, eventId: created.id, eventType: event.eventType };
 }

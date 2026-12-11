@@ -253,8 +253,8 @@ CREATE POLICY tenant_isolation ON ltc_handover_acknowledgements
 -- Phase 5 Track A (sync ledger + outbound queue) + Track B (voice):
 -- RLS tenant isolation, same pattern as the existing tables; the
 -- server layer (src/lib/access.ts) remains primary enforcement.
--- voice_agent_permissions + voice_call_participants are DEFERRED
--- (spec §3) — no policies for tables that do not exist.
+-- Real-voice round (Dec 10, 2026): voice_agent_permissions,
+-- voice_call_participants, voice_do_not_call — same pattern.
 ALTER TABLE integration_sync_records ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation ON integration_sync_records;
@@ -336,5 +336,26 @@ ALTER TABLE voice_action_links ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation ON voice_action_links;
 CREATE POLICY tenant_isolation ON voice_action_links
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_agent_permissions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_agent_permissions;
+CREATE POLICY tenant_isolation ON voice_agent_permissions
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_call_participants ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_call_participants;
+CREATE POLICY tenant_isolation ON voice_call_participants
+  USING ("organizationId"::text = current_setting('app.tenant_id', true))
+  WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
+
+ALTER TABLE voice_do_not_call ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON voice_do_not_call;
+CREATE POLICY tenant_isolation ON voice_do_not_call
   USING ("organizationId"::text = current_setting('app.tenant_id', true))
   WITH CHECK ("organizationId"::text = current_setting('app.tenant_id', true));
