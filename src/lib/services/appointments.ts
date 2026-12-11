@@ -103,6 +103,49 @@ function torontoMidnightUtc(isoDate: string): Date {
   return new Date(guess);
 }
 
+/**
+ * Parse a `datetime-local` form value as Toronto wall time (D1 fix,
+ * Dec 10, 2026). A bare value ("2026-12-16T13:00") has no offset, so
+ * `new Date(value)` would read it as UTC on a UTC server and land the
+ * booking 4–5 hours early; here it is read as 13:00 in America/Toronto
+ * (18:00Z in December, 17:00Z in July). Values that already carry an
+ * offset ("…T13:00:00-05:00" or "…Z") are absolute instants and parse
+ * as-is, so existing callers/tests passing explicit offsets are
+ * unchanged. Returns null for anything unparseable (including
+ * impossible calendar dates like Feb 30).
+ */
+export function parseTorontoWallTime(value: string): Date | null {
+  const raw = value.trim();
+  if (!raw) return null;
+  if (/([zZ]|[+-]\d{2}:?\d{2})$/.test(raw)) {
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const h = Number(m[4]);
+  const mi = Number(m[5]);
+  const s = Number(m[6] ?? 0);
+  const naive = Date.UTC(y, mo - 1, d, h, mi, s);
+  const check = new Date(naive);
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== mo - 1 ||
+    check.getUTCDate() !== d ||
+    check.getUTCHours() !== h ||
+    check.getUTCMinutes() !== mi ||
+    check.getUTCSeconds() !== s
+  ) {
+    return null;
+  }
+  let guess = naive;
+  for (let i = 0; i < 3; i++) guess = naive - torontoOffsetMinutesAt(guess) * 60000;
+  return new Date(guess);
+}
+
 function addDaysIso(isoDate: string, days: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   const next = new Date(Date.UTC(y, m - 1, d + days));

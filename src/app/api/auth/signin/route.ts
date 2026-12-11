@@ -30,10 +30,12 @@ export async function POST(req: NextRequest) {
       userAgent: req.headers.get("user-agent") ?? undefined,
       ipAddress: req.headers.get("x-forwarded-for") ?? undefined,
     });
-  } catch {
-    // DB unreachable (or any DB error mid-sign-in): 503 like the other
-    // routes, not an empty 500 (QA D6).
-    return NextResponse.json({ error: "No database is connected yet." }, { status: 503 });
+  } catch (e) {
+    // D2: the database IS configured here (getDb() succeeded) — a
+    // query failed. Say so honestly instead of claiming no database
+    // is connected; the real error goes to the server log only.
+    console.error("POST /api/auth/signin failed", e);
+    return NextResponse.json({ error: "Something went wrong signing in. Try again." }, { status: 500 });
   }
   if (!result.ok) {
     // A pending account is turned away in plain words — and the
@@ -60,8 +62,10 @@ export async function POST(req: NextRequest) {
   let user = null;
   try {
     user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
-  } catch {
-    return NextResponse.json({ error: "No database is connected yet." }, { status: 503 });
+  } catch (e) {
+    // D2: same as above — configured DB, failed query, not "no database".
+    console.error("POST /api/auth/signin user lookup failed", e);
+    return NextResponse.json({ error: "Something went wrong signing in. Try again." }, { status: 500 });
   }
   if (user) {
     await writeAuditEvent(db, {

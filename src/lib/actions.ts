@@ -74,6 +74,7 @@ import {
 } from "./services/referrals";
 import {
   createAppointment,
+  parseTorontoWallTime,
   setAppointmentStatus,
   updateAppointment,
 } from "./services/appointments";
@@ -522,8 +523,10 @@ export async function recordFollowUpAction(_prev: ActionState, fd: FormData): Pr
   const scheduledRaw = formStr(fd, "scheduledAt");
   let scheduledAt: Date | null = null;
   if (scheduledRaw) {
-    scheduledAt = new Date(scheduledRaw);
-    if (Number.isNaN(scheduledAt.getTime())) return { ok: false, message: "That appointment date and time does not look right." };
+    // datetime-local values are bare wall time — read them as Toronto
+    // (D1 fix); parseTorontoWallTime returns null when unparseable.
+    scheduledAt = parseTorontoWallTime(scheduledRaw);
+    if (!scheduledAt) return { ok: false, message: "That appointment date and time does not look right." };
   }
   const durationRaw = Number(formStr(fd, "durationMinutes") || "30");
   try {
@@ -610,7 +613,9 @@ function parseAppointmentForm(fd: FormData): {
 } {
   const durationRaw = Number(formStr(fd, "durationMinutes") || "30");
   const scheduledRaw = formStr(fd, "scheduledAt");
-  const scheduledAt = scheduledRaw ? new Date(scheduledRaw) : null;
+  // datetime-local values are bare wall time — read them as Toronto
+  // (D1 fix); parseTorontoWallTime returns null when unparseable.
+  const scheduledAt = scheduledRaw ? parseTorontoWallTime(scheduledRaw) : null;
   return {
     referralId: formStr(fd, "referralId"),
     specialistName: formStr(fd, "specialistName"),

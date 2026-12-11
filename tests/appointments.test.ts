@@ -15,10 +15,12 @@ import {
   diaryRange,
   endOfAppointment,
   findAppointmentConflicts,
+  formatSlotTime,
   getAppointmentDetail,
   listAppointments,
   listRooms,
   parseDiaryDate,
+  parseTorontoWallTime,
   setAppointmentStatus,
   todayToronto,
   torontoDayBounds,
@@ -212,6 +214,22 @@ describe("pure diary math", () => {
     expect(parseDiaryDate(undefined)).toBeNull();
     expect(todayToronto(new Date("2026-12-10T23:30:00-05:00"))).toBe("2026-12-10");
   });
+
+  it("parses bare datetime-local values as Toronto wall time (D1 regression)", () => {
+    // December is EST (UTC-5): typed 13:00 stores 18:00Z, displays 1:00 p.m.
+    const dec = parseTorontoWallTime("2026-12-16T13:00");
+    expect(dec?.toISOString()).toBe("2026-12-16T18:00:00.000Z");
+    expect(dec ? formatSlotTime(dec) : null).toBe("1:00 p.m.");
+    // July is EDT (UTC-4): typed 13:00 stores 17:00Z.
+    expect(parseTorontoWallTime("2026-07-16T13:00")?.toISOString()).toBe("2026-07-16T17:00:00.000Z");
+    // Values that already carry an offset are absolute instants — unchanged.
+    expect(parseTorontoWallTime("2026-12-16T13:00:00-05:00")?.toISOString()).toBe("2026-12-16T18:00:00.000Z");
+    expect(parseTorontoWallTime("2026-12-16T13:00:00Z")?.toISOString()).toBe("2026-12-16T13:00:00.000Z");
+    // Unparseable or impossible values return null.
+    expect(parseTorontoWallTime("not a date")).toBeNull();
+    expect(parseTorontoWallTime("2026-02-30T13:00")).toBeNull();
+    expect(parseTorontoWallTime("")).toBeNull();
+  });
 });
 
 describe("createAppointment — booking from a referral", () => {
@@ -247,6 +265,25 @@ describe("createAppointment — booking from a referral", () => {
     });
     const detail = await getAppointmentDetail(db, adminCtx, id);
     expect(detail.pastTarget).toBe(true); // target is Dec 19; slot is Dec 20
+  });
+
+  it("stores a naive datetime-local value as Toronto wall time (D1 regression)", async () => {
+    // The diary form sends bare "2026-12-18T13:00"; the action layer
+    // parses it as Toronto wall time before booking (D1 fix). The
+    // stored instant must be 18:00Z and the diary must show 1:00 p.m.,
+    // not the 8:00 a.m. the old naive `new Date()` parse produced.
+    const when = parseTorontoWallTime("2026-12-18T13:00");
+    expect(when?.toISOString()).toBe("2026-12-18T18:00:00.000Z");
+    const { id } = await createAppointment(db, receptionCtx, {
+      referralId: referralBId,
+      specialistName: "Dr. L. Nguyen — Orthopaedics",
+      scheduledAt: when as Date,
+      durationMinutes: 30,
+    });
+    const appt = await db.clinicAppointmentReference.findUnique({ where: { id } });
+    expect(appt?.scheduledAt.toISOString()).toBe("2026-12-18T18:00:00.000Z");
+    expect(appt ? formatSlotTime(appt.scheduledAt) : null).toBe("1:00 p.m.");
+    expect(appt?.scheduledAt.toLocaleDateString("en-CA", { timeZone: "America/Toronto" })).toBe("2026-12-18");
   });
 
   it("refuses a past time, a bad duration, a non-room location, and a room from another clinic", async () => {

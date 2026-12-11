@@ -331,7 +331,10 @@ describe("emergency protocol (§7.7, live transcript)", () => {
     expect(none.guidanceGiven).toContain("911");
   });
 
-  it("a real voice message with an emergency phrase transfers, notifies the supervisor, and creates an urgent task", async () => {
+  it("a real voice message with an emergency phrase notifies the supervisor and creates an urgent task — but transfers nothing (O1)", async () => {
+    // A recorded message has no live caller, so no transfer can
+    // happen: the message stays in_progress (awaiting review), no
+    // supervisor participant is recorded, and the audit says so.
     const { callId } = await recordVoiceMessage(db, clinicianCtx, {
       facilityId: ltcId,
       callerName: "Test Caller (simulated)",
@@ -341,16 +344,20 @@ describe("emergency protocol (§7.7, live transcript)", () => {
       where: { id: callId },
       include: { participants: true, actionLinks: true },
     });
-    expect(call?.status).toBe("transferred");
-    expect(call?.participants.map((p) => p.participantType)).toContain("supervisor");
+    expect(call?.status).toBe("in_progress");
+    expect(call?.disposition).toContain("no live call to transfer");
+    expect(call?.participants.map((p) => p.participantType)).not.toContain("supervisor");
     const audit = await db.auditEvent.findMany({ where: { organizationId: orgId, entityType: "VoiceCall", entityId: callId, action: "voice.emergency-detected" } });
     expect(audit).toHaveLength(1);
-    const after = audit[0].after as { phrase?: string; phraseSet?: string };
+    const after = audit[0].after as { phrase?: string; phraseSet?: string; transferred?: boolean; liveCall?: boolean };
     expect(after.phrase).toBe("i can't breathe");
     expect(after.phraseSet).toContain("NOT clinically reviewed");
+    expect(after.transferred).toBe(false);
+    expect(after.liveCall).toBe(false);
     const taskId = call?.actionLinks[0]?.targetId;
     const task = taskId ? await db.task.findUnique({ where: { id: taskId } }) : null;
     expect(task?.priority).toBe("urgent");
+    expect(task?.description).toContain("not a live call");
     expect((await verifyAuditChain(db, orgId)).ok).toBe(true);
   });
 

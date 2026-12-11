@@ -130,8 +130,8 @@ export function AppNav({ items, unread }: { items: NavItem[]; unread: number }) 
           </Link>
         </div>
       </div>
-      <nav className="mx-auto max-w-6xl overflow-x-auto px-4 pb-2" aria-label="Sections">
-        <ul className="flex gap-1 whitespace-nowrap">
+      <nav className="mx-auto max-w-6xl px-4 pb-2" aria-label="Sections">
+        <ul className="flex flex-wrap gap-1">
           {items.map((n) => {
             const active = isActive(n.href);
             return (

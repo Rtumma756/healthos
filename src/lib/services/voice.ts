@@ -9,6 +9,7 @@
 // summaries yet. Every call carries simulated: true and the UI marks
 // it "Simulated — demo data".
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma as PrismaRuntime } from "@prisma/client";
 import type { SessionContext } from "../auth";
 import { writeAuditEvent } from "../audit";
 import { hasPermission, PermissionDeniedError } from "../permissions";
@@ -563,21 +564,23 @@ export async function recordVoiceMessage(
       },
     });
     // LIVE emergency detection (§7.7): the detection runs on the
-    // real transcript, not only on the scripted scenario. On a
-    // match the agent stops, warm-transfers to the facility's
-    // configured emergency contact, the supervisor is notified
-    // immediately, and a human-review task is created (due now) even
-    // though the transfer succeeded. The phrase set is NOT
-    // clinically reviewed — see emergency.ts.
+    // real transcript, not only on the scripted scenario. A recorded
+    // message has NO live caller, so there is nothing to transfer —
+    // O1: the old code ran the simulated adapter's transferCall here
+    // and recorded a "warm transfer" for a message that was never a
+    // call. The protocol still runs (detection + 911 guidance in the
+    // audit), the supervisor is notified immediately, and a
+    // human-review task is created (due now). The message stays
+    // in_progress — reviewable, not "transferred". The phrase set is
+    // NOT clinically reviewed — see emergency.ts.
     const emergency = detectEmergency(text);
     if (emergency.detected) {
       const protocol = await runEmergencyProtocol({
         transcriptText: text,
-        contacts: [{ name: "On-call supervisor", target: "On-call supervisor (emergency contact)" }],
-        attemptTransfer: async () => {
-          const t = await simulatedVoiceAdapter.transferCall(providerCallId, { type: "warm", target: "On-call supervisor (emergency contact)" });
-          return t.transferred;
-        },
+        // No live caller: no contacts to transfer to. The protocol
+        // records transferred: false and the 911 guidance.
+        contacts: [],
+        attemptTransfer: async () => false,
       });
       await writeAuditEvent(tx, {
         organizationId: ctx.user.organizationId,
@@ -595,19 +598,23 @@ export async function recordVoiceMessage(
           attempts: protocol.attempts.map((a) => ({ contact: a.contact.name, answered: a.answered, error: a.error ?? null })),
           transferred: protocol.transferred,
           transferredTo: protocol.transferredTo,
+          liveCall: false,
         },
       });
-      await tx.voiceCallParticipant.create({
-        data: { organizationId: ctx.user.organizationId, facilityId: facility.id, voiceCallId: created.id, participantType: "supervisor", displayName: "On-call supervisor", joinedAt: new Date() },
+      // No supervisor participant row: nobody joined a live call.
+      // The message stays in_progress (draft waiting for review);
+      // only the disposition changes, to honest wording.
+      await tx.voiceCall.update({
+        where: { id: created.id },
+        data: { disposition: "emergency phrase — recorded message, no live call to transfer; supervisor notified" },
       });
-      await tx.voiceCall.update({ where: { id: created.id }, data: { status: "transferred", endedAt: new Date(), disposition: "emergency phrase — warm transfer to the on-call supervisor" } });
       const supervisors = await managerUserIds(tx, ctx.user.organizationId, facility.id);
       const supervisorId = supervisors.find((id) => id !== ctx.user.id) ?? supervisors[0] ?? null;
       const task = await createTaskInTx(tx, ctx, {
         organizationId: ctx.user.organizationId,
         facilityId: facility.id,
         title: `Review the emergency message — ${input.callerName.trim()}`,
-        description: `The caller said "${emergency.matchedPhrase}". The message was warm-transferred to the on-call supervisor. Review it now — do not wait.`,
+        description: `The caller said "${emergency.matchedPhrase}". This was a recorded message, not a live call, so no transfer was possible. The on-call supervisor has been notified. Review it now — do not wait.`,
         priority: "urgent",
         module: moduleForFacilityKind(facility.kind),
         dueAt: new Date(),
@@ -1338,18 +1345,32 @@ export async function ingestRawProviderEvent(
     }
     return { duplicate: true, eventId: existing.id, eventType: existing.eventType };
   }
-  const created = await db.voiceProviderEvent.create({
-    data: {
-      organizationId: input.organizationId,
-      facilityId: input.facilityId,
-      providerId: input.providerId,
-      providerEventId: event.providerEventId,
-      voiceCallId: null,
-      eventType: event.eventType,
-      rawPayload: event.raw as Prisma.InputJsonValue,
-      processedAt: new Date(),
-      processingStatus: "processed",
-    },
-  });
+  let created;
+  try {
+    created = await db.voiceProviderEvent.create({
+      data: {
+        organizationId: input.organizationId,
+        facilityId: input.facilityId,
+        providerId: input.providerId,
+        providerEventId: event.providerEventId,
+        voiceCallId: null,
+        eventType: event.eventType,
+        rawPayload: event.raw as Prisma.InputJsonValue,
+        processedAt: new Date(),
+        processingStatus: "processed",
+      },
+    });
+  } catch (e) {
+    // O2: the check-then-create above races a concurrent redelivery —
+    // the unique constraint is the real guard. A P2002 means the
+    // other delivery won the race: report duplicate, never 500.
+    if (e instanceof PrismaRuntime.PrismaClientKnownRequestError && e.code === "P2002") {
+      const raced = await db.voiceProviderEvent.findUnique({
+        where: { providerId_providerEventId: { providerId: input.providerId, providerEventId: event.providerEventId } },
+      });
+      if (raced) return { duplicate: true, eventId: raced.id, eventType: raced.eventType };
+    }
+    throw e;
+  }
   return { duplicate: false, eventId: created.id, eventType: event.eventType };
 }

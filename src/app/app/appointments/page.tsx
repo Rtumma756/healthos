@@ -184,7 +184,7 @@ export default async function AppointmentsPage({
             defaultValue={q}
             placeholder="Search by patient, specialist or reference…"
             aria-label="Search"
-            className="min-h-12 min-w-0 flex-1 basis-44 rounded-md border border-border bg-white px-3 py-2 text-sm"
+            className="min-h-12 min-w-0 flex-1 basis-full rounded-md border border-border bg-white px-3 py-2 text-sm min-[840px]:basis-44"
           />
           {facilities.length > 1 ? (
             <select name="facility" defaultValue={facilityFilter} aria-label="Facility" className="min-h-12">

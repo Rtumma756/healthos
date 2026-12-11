@@ -26,8 +26,12 @@ export async function POST(req: NextRequest) {
       password: body.password ?? "",
       facilityRequest: body.facilityRequest ?? "",
     });
-  } catch {
-    return NextResponse.json({ error: "No database is connected yet." }, { status: 503 });
+  } catch (e) {
+    // D2: the database IS configured here (getDb() succeeded) — a
+    // query failed. Say so honestly instead of claiming no database
+    // is connected; the real error goes to the server log only.
+    console.error("POST /api/auth/register failed", e);
+    return NextResponse.json({ error: "Something went wrong creating the account. Try again." }, { status: 500 });
   }
   if (!result.ok) {
     if (result.errors) {
