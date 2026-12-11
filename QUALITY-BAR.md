@@ -290,10 +290,14 @@ NOT built (later phases): integration simulator (Phase 5). Each is labelled "Not
 2. **Who can create:** Manager/Admin only (Phase 2 D2 decision carried over). Reception/Clinician upload and record follow-ups but cannot create a record.
 3. **Reference numbers:** taken from the verified letter when present, else generated `REF-<yyyy>-<seq>`; a duplicate number in the org is refused with a plain-words message.
 4. **Urgency taxonomy:** routine vs urgent only (no semi-urgent level); urgency defaults to routine unless the letter/creator says urgent.
-5. **Appointments:** record-only (a booked slot as reported). No appointment diary, rooms, or conflict checking.
+5. **Appointments:** record-only (a booked slot as reported). No appointment diary, rooms, or conflict checking. — **REVERSED Dec 10, 2026 (see "Booking diary" below): the user directed the full booking diary, so this assumption no longer holds.**
 6. **Close gate:** strict — all tasks done AND ≥ 1 follow-up. Reopening a completed referral is allowed (with reason, audited).
 7. **Patient reference fields:** name + age only. No date of birth, no health-card / chart number on the reference (which would raise the PHIPA handling bar — G1–G4 — before any real data).
 8. **Reporting period:** default "This month"; figures are per-facility AND org-wide (by-facility breakdown on the reports page). The spec's "receivedAt" maps to the referral record's `createdAt` (the entity has no `receivedAt` field; the letter's date is `referralDate`).
+
+### Booking diary — Phase 3 record-only decision reversed (Dec 10, 2026)
+
+On Dec 10, 2026 the user reversed the Phase 3 decision that appointment scheduling is record-only (assumption 5 above) and directed the full booking diary. Built on branch `healthos-booking-diary`: `/app/appointments` (day / week / month over `ClinicAppointmentReference`, facility + specialist filters, room availability on the day view, reusing the Stage A `MonthCalendar` registry component), rooms from the existing `Location` model (kind room / clinic-room — no second room system; additive migration `20261210190000_booking_diary_room_duration` adds `durationMinutes` + `locationId` to `clinic_appointment_references`), and server-side conflict checking that **blocks** (not warns) a double booking — same specialist, same room, or same patient overlapping — with plain-words messages. Booking/changing a slot follows the follow-up gate (referrals.read + tasks.create); status changes stay admin-recorded only (Manager/Admin). The diary is an operations-coordination tool: HealthOS is not the clinical record, and the diary never books into any EMR or scheduling system — stated plainly in the UI.
 
 ### Phase 3 deviations from the spec (explicit)
 - **Follow-up auto-advance (new rule):** recording a follow-up advances the linked "Referral intake" instance to `follow-up-done`. The spec lists only the existing auto-advance rules, but none of them reaches the last step, so without this rule the close gate ("refused if the instance is not on its last step") could never pass on the journey path. Manual advance still works.

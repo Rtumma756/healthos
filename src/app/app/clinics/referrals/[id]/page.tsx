@@ -72,6 +72,13 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
     where: { organizationId: ctx.user.organizationId, facilityId: referral.facilityId, externalSystem: { name: "Northview EMR (simulated)" } },
     select: { id: true },
   });
+  // Booking diary (Dec 10, 2026): rooms this referral's clinic can
+  // book into, for the follow-up form's appointment slot.
+  const rooms = await db.location.findMany({
+    where: { organizationId: ctx.user.organizationId, facilityId: referral.facilityId, kind: { in: ["room", "clinic-room"] } },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
+  });
   const canSendOutbound = hasPermission(ctx.user.roles, "integrations", "update") && !!northviewConnection;
   const doc = await db.document.findUnique({
     where: { id: referral.documentId },
@@ -211,6 +218,20 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
                   <input id="fu-specialist" name="specialistName" placeholder="Dr. R. Patel — Cardiology" className="hos-field mb-2" />
                   <label htmlFor="fu-when" className="hos-label">Date and time (appointment only)</label>
                   <input id="fu-when" name="scheduledAt" type="datetime-local" className="hos-field mb-2" />
+                  <label htmlFor="fu-room" className="hos-label">Room (appointment only)</label>
+                  <select id="fu-room" name="locationId" defaultValue="" className="hos-field mb-2">
+                    <option value="">No room — free text below</option>
+                    {rooms.map((room) => (
+                      <option key={room.id} value={room.id}>{room.name}</option>
+                    ))}
+                  </select>
+                  <label htmlFor="fu-duration" className="hos-label">Length (appointment only)</label>
+                  <select id="fu-duration" name="durationMinutes" defaultValue="30" className="hos-field mb-2">
+                    <option value="15">15 minutes</option>
+                    <option value="30">30 minutes</option>
+                    <option value="45">45 minutes</option>
+                    <option value="60">60 minutes</option>
+                  </select>
                   <label htmlFor="fu-location" className="hos-label">Location (appointment only, optional)</label>
                   <input id="fu-location" name="location" placeholder="Clinic address or room" className="hos-field mb-2" />
                 </ActionForm>
@@ -220,7 +241,12 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
             ) : null}
             {appointments.length > 0 ? (
               <div className="mt-4">
-                <h3 className="text-sm font-semibold">Booked appointments (as reported)</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">Booked appointments (as reported)</h3>
+                  {referral.status === "open" && canRecordFollowUp ? (
+                    <Link href={`/app/appointments/new?referralId=${referral.id}`} className="text-sm font-semibold text-accent">Book appointment in the diary →</Link>
+                  ) : null}
+                </div>
                 <ul className="mt-2 space-y-1 text-sm">
                   {appointments.map((a) => (
                     <li key={a.id}>
@@ -238,7 +264,7 @@ export default async function ReferralDetailPage({ params }: { params: Promise<{
                     </li>
                   ))}
                 </ul>
-                <p className="mt-1 text-xs text-ink-2">A record of a booked slot as reported by the specialist’s office or the family — HealthOS does not book into any scheduling system. Sending drafts an outbound update for approval; nothing is sent until a Facility Manager or Organization Admin approves it.</p>
+                <p className="mt-1 text-xs text-ink-2">A booked slot — as reported by the specialist’s office or the family, or booked in the diary. HealthOS does not book into any external scheduling system. Sending drafts an outbound update for approval; nothing is sent until a Facility Manager or Organization Admin approves it.</p>
               </div>
             ) : null}
             {followUps.length === 0 ? (

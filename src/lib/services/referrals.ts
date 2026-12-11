@@ -26,6 +26,7 @@ import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "../acce
 import { writeAuditEvent } from "../audit";
 import { createNotification, notifyManagers } from "./notifications";
 import { autoAdvanceForReferral, templateSteps } from "./workflows";
+import { assertNoConflicts, DEFAULT_DURATION_MINUTES } from "./appointments";
 import type { ExtractedField } from "../ai/local-engine";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -593,7 +594,7 @@ export async function updateReferral(
 export interface RecordFollowUpInput {
   type: string;
   note: string;
-  appointment?: { specialistName: string; scheduledAt: Date; location?: string };
+  appointment?: { specialistName: string; scheduledAt: Date; location?: string; locationId?: string | null; durationMinutes?: number };
 }
 
 export async function recordFollowUp(
@@ -615,12 +616,22 @@ export async function recordFollowUp(
   }
   const note = input.note.trim();
   if (!note) throw new Error("Write a short note about the follow-up.");
-  let appointment: { specialistName: string; scheduledAt: Date; location?: string } | null = null;
+  let appointment: { specialistName: string; scheduledAt: Date; location?: string; locationId?: string | null; durationMinutes?: number } | null = null;
   if (input.type === "Appointment booked") {
     if (!input.appointment?.specialistName?.trim() || !input.appointment?.scheduledAt || Number.isNaN(input.appointment.scheduledAt.getTime())) {
       throw new Error("An appointment booking needs the specialist's name and the date and time of the slot.");
     }
     appointment = input.appointment;
+    // Booking-diary rule (Dec 10, 2026 reversal): a slot recorded
+    // here is a booking too — the same specialist / room / patient
+    // conflicts block it, with the same plain-words message.
+    await assertNoConflicts(db, referral.organizationId, {
+      specialistName: appointment.specialistName.trim(),
+      scheduledAt: appointment.scheduledAt,
+      durationMinutes: appointment.durationMinutes ?? DEFAULT_DURATION_MINUTES,
+      locationId: appointment.locationId ?? null,
+      patientReferenceId: referral.patientReferenceId,
+    });
   }
   const created = await db.$transaction(async (tx) => {
     const followUp = await tx.referralFollowUp.create({
@@ -640,6 +651,8 @@ export async function recordFollowUp(
           referralId: referral.id,
           specialistName: appointment.specialistName.trim(),
           scheduledAt: appointment.scheduledAt,
+          durationMinutes: appointment.durationMinutes ?? DEFAULT_DURATION_MINUTES,
+          locationId: appointment.locationId ?? null,
           location: appointment.location?.trim() || null,
           status: "booked",
           createdById: ctx.user.id,
