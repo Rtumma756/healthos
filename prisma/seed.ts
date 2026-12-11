@@ -351,7 +351,7 @@ async function main(): Promise<void> {
   ];
   const adminUser = users["admin@maple-grove.demo"];
   const adminCtx: SessionContext = {
-    user: { id: adminUser.id, organizationId: org.id, email: "admin@maple-grove.demo", name: "Amara Osei", passwordHash, status: "active", mfaSecret: null, mfaEnabled: false, createdAt: new Date(), updatedAt: new Date(), roles: ["Organization Admin"] },
+    user: { id: adminUser.id, organizationId: org.id, email: "admin@maple-grove.demo", name: "Amara Osei", passwordHash, status: "active", registrationRequest: null, mfaSecret: null, mfaEnabled: false, createdAt: new Date(), updatedAt: new Date(), roles: ["Organization Admin"] },
     mfaPending: false,
   };
   for (const d of DOC_SEEDS) {

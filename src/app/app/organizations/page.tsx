@@ -7,10 +7,12 @@ import { requireSession } from "@/lib/session";
 import { getDb } from "@/lib/db";
 import { facilityIdsFor } from "@/lib/access";
 import { hasPermission } from "@/lib/permissions";
+import { listPendingRegistrations } from "@/lib/services/registration";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { StatusPill } from "@/components/design-system";
 import { ListToolbar } from "@/components/list-toolbar";
 import { PersonCell } from "@/components/avatar";
+import { PendingAccounts } from "./pending-accounts";
 import { formatDate, formatDateTime } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
@@ -35,10 +37,12 @@ export default async function OrganizationPage({
   // roles stay org-wide, matching the Dashboard "People in your
   // organisation" count.
   const allowed = await facilityIdsFor(db, ctx);
-  const [facilities, users, roles] = await Promise.all([
+  const canReview = hasPermission(ctx.user.roles, "users", "update");
+  const [facilities, users, roles, pending] = await Promise.all([
     db.facility.count({ where: { organizationId: org.id, id: { in: allowed } } }),
     db.user.count({ where: { organizationId: org.id } }),
     db.role.count({ where: { organizationId: org.id } }),
+    canReview ? listPendingRegistrations(db, org.id) : Promise.resolve([]),
   ]);
   const people = await db.user.findMany({
     where: {
@@ -60,6 +64,17 @@ export default async function OrganizationPage({
 
       <div className="grid gap-4 min-[840px]:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
+          {canReview ? (
+            <Card className="mb-4 p-4">
+              <h2 className="text-h2">Accounts waiting for approval</h2>
+              <p className="mt-1 text-sm text-ink-2">
+                {pending.length === 0
+                  ? "People who ask for an account from the sign-in page wait here until you approve or reject them. Nothing here can see patient or resident details until it is approved."
+                  : `${pending.length} ${pending.length === 1 ? "account is" : "accounts are"} waiting. Approving signs them in with the role you pick — Auditor (read-only) unless you choose another — and they set up two-factor sign-in first.`}
+              </p>
+              <PendingAccounts pending={pending} />
+            </Card>
+          ) : null}
           <ListToolbar
             searchPlaceholder="Search people by name or email…"
             searchValue={q}
@@ -96,6 +111,10 @@ export default async function OrganizationPage({
                             <StatusPill variant="success">Active</StatusPill>
                           ) : u.status === "invited" ? (
                             <StatusPill variant="info">Invited</StatusPill>
+                          ) : u.status === "pending" ? (
+                            <StatusPill variant="info">Waiting for approval</StatusPill>
+                          ) : u.status === "rejected" ? (
+                            <StatusPill variant="danger">Rejected</StatusPill>
                           ) : (
                             <StatusPill variant="danger">Suspended</StatusPill>
                           )}
@@ -108,8 +127,8 @@ export default async function OrganizationPage({
               </table>
             )}
             <p className="mt-3 text-sm text-ink-2">
-              A person with no role sees nothing — least privilege by default. New users are added by your
-              Organization Admin; there is no public sign-up.
+              A person with no role sees nothing — least privilege by default. Anyone can ask for an account
+              from the sign-in page; an Organization Admin approves each request before it can sign in.
             </p>
           </Card>
         </div>

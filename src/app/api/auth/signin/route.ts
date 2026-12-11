@@ -3,7 +3,7 @@
 // enrolled, or to /app (which forces enrolment) when it is not.
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { sessionCookie, signIn } from "@/lib/auth";
+import { sessionCookie, signIn, PENDING_SIGNIN_MESSAGE } from "@/lib/auth";
 import { writeAuditEvent } from "@/lib/audit";
 
 export async function POST(req: NextRequest) {
@@ -35,7 +35,28 @@ export async function POST(req: NextRequest) {
     // routes, not an empty 500 (QA D6).
     return NextResponse.json({ error: "No database is connected yet." }, { status: 503 });
   }
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: 401 });
+  if (!result.ok) {
+    // A pending account is turned away in plain words — and the
+    // attempt is audited, so an admin can see someone is waiting.
+    if (result.error === PENDING_SIGNIN_MESSAGE) {
+      try {
+        const pendingUser = await db.user.findUnique({ where: { email: email.toLowerCase() } });
+        if (pendingUser) {
+          await writeAuditEvent(db, {
+            organizationId: pendingUser.organizationId,
+            actorId: pendingUser.id,
+            action: "auth.signin-denied",
+            entityType: "User",
+            entityId: pendingUser.id,
+            after: { email: pendingUser.email, reason: "pending-approval" },
+          }).catch(() => undefined);
+        }
+      } catch {
+        // Audit failure never blocks the sign-in answer.
+      }
+    }
+    return NextResponse.json({ error: result.error }, { status: 401 });
+  }
   let user = null;
   try {
     user = await db.user.findUnique({ where: { email: email.toLowerCase() } });

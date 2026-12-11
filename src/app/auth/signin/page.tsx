@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthButton, AuthError, AuthField, AuthShell, inputCls } from "../ui";
 
@@ -69,6 +70,10 @@ export default function SignInPage() {
           Sign in
         </AuthButton>
       </form>
+      <p className="mt-4 text-sm text-ink-2">
+        Don&apos;t have an account? <Link href="/auth/register">Create one</Link> — an Organization Admin
+        reviews it before you can sign in.
+      </p>
       <p className="mt-4 text-sm text-ink-2">
         Demo tenant: any <span className="font-mono">@maple-grove.demo</span> user — for example{" "}
         <span className="font-mono">admin@maple-grove.demo</span> — with the demo password. You will be asked to

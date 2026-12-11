@@ -2,15 +2,27 @@
 // MFA flows and routes are unchanged). P2 login pattern: logo, two
 // fields, one heavy CTA, nothing else competing. Inline errors beside
 // the problem. Divergence from TEMPLATES.md P2, noted: the template
-// assumes social login + "Create account" — HealthOS has neither.
-// Accounts are admin-provisioned only, so the shell says so plainly
-// instead of offering a sign-up link that does not exist.
+// assumes social login — HealthOS has none. Self-registration landed
+// Dec 10, 2026 (/auth/register): new accounts start PENDING until an
+// Organization Admin approves them, so the shell's footer can be
+// overridden per page; the default still says accounts are reviewed
+// by an Organization Admin.
 "use client";
 
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export function AuthShell({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
+export function AuthShell({
+  title,
+  sub,
+  children,
+  footer,
+}: {
+  title: string;
+  sub: string;
+  children: ReactNode;
+  footer?: string;
+}) {
   return (
     <div className="hos-hero-wash flex min-h-screen items-center justify-center bg-page px-4 py-8">
       <div className="w-full max-w-[420px]">
@@ -31,7 +43,7 @@ export function AuthShell({ title, sub, children }: { title: string; sub: string
           {children}
         </div>
         <p className="mt-4 text-center text-sm text-ink-2">
-          Accounts are provisioned by your Organization Admin — there is no self-registration.
+          {footer ?? "New accounts are reviewed by your Organization Admin before they can sign in."}
         </p>
         <p className="mt-2 text-center text-sm text-ink-2">
           <Link href="/">← Back to the homepage</Link>
