@@ -21,6 +21,7 @@
 // real PHI is collected or stored here — name, email, and a free-text
 // facility/organisation request.
 import type { PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import { hashPassword, validatePassword, type SessionContext } from "../auth";
 import { writeAuditEvent } from "../audit";
 import { ROLES, requirePermission } from "../permissions";
@@ -312,7 +313,7 @@ export async function approveRegistration(
     }
     granted = [matched];
   }
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.user.update({ where: { id: user.id }, data: { status: "active" } });
     await tx.userRole.create({
       data: { userId: user.id, roleId: roleRow.id, grantedBy: admin.user.id },
@@ -378,7 +379,7 @@ export async function setUserFacilities(
   }
   const granted = chosen.map((id) => byId.get(id)!);
   const before = await listUserFacilities(db, user.organizationId, user.id);
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.userFacilityAccess.deleteMany({ where: { userId: user.id } });
     if (granted.length > 0) {
       await tx.userFacilityAccess.createMany({
@@ -417,7 +418,7 @@ export async function rejectRegistration(
     return { ok: false, error: "This account is not waiting for approval." };
   }
   const cleanReason = (reason ?? "").trim() || null;
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.user.update({ where: { id: user.id }, data: { status: "rejected" } });
     await writeAuditEvent(tx, {
       organizationId: user.organizationId,

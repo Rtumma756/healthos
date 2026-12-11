@@ -31,6 +31,7 @@
 // Handover is NOT a workflow instance — its own lifecycle, its own
 // audit events (spec §2.6).
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import type { SessionContext } from "../auth";
 import { hasPermission, PermissionDeniedError } from "../permissions";
 import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "../access";
@@ -250,7 +251,7 @@ export async function compileHandover(
   const { start, boundaryAt } = shiftWindow(shiftDate, input.outgoingShift);
   const now = new Date();
 
-  const compiled = await db.$transaction(async (tx) => {
+  const compiled = await withTransactionRetry(db, async (tx) => {
     const existing = await tx.ltcShiftHandover.findUnique({
       where: {
         organizationId_facilityId_shiftDate_outgoingShift: {
@@ -698,7 +699,7 @@ export async function acknowledgeHandoverItem(
     throw new Error(`This item was already acknowledged by ${existing.acknowledgedBy?.name ?? "someone"} — one acknowledgement per item.`);
   }
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.ltcHandoverAcknowledgement.create({
       data: {
         organizationId: handover.organizationId,
@@ -727,7 +728,7 @@ export async function signHandoverOutgoing(db: PrismaClient, ctx: SessionContext
   if (handover.status === "draft") throw new Error("Compile this handover first — there is nothing to sign yet.");
   if (handover.outgoingSignedAt) throw new Error("The outgoing shift already signed this handover.");
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.ltcShiftHandover.update({
       where: { id: handoverId },
       data: { outgoingSignedById: ctx.user.id, outgoingSignedAt: now },
@@ -760,7 +761,7 @@ export async function signHandoverIncoming(db: PrismaClient, ctx: SessionContext
     );
   }
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.ltcShiftHandover.update({
       where: { id: handoverId },
       data: { incomingSignedById: ctx.user.id, incomingSignedAt: now, status: "signed" },
@@ -812,7 +813,7 @@ export async function recordHandoverCorrection(
     note: input.note,
     shiftLabel: `Correction — handover ${handover.shiftDate.toISOString().slice(0, 10)} ${handover.outgoingShift} → ${handover.incomingShift}`,
   });
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await writeAuditEvent(tx, {
       organizationId: handover.organizationId,
       facilityId: handover.facilityId,

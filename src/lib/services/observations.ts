@@ -40,6 +40,7 @@
 // infection/diagnosis, vital-sign and pain-score flags are
 // deliberately NOT in the taxonomy.
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import type { SessionContext } from "../auth";
 import { hasPermission, PermissionDeniedError } from "../permissions";
 import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "../access";
@@ -280,7 +281,7 @@ export async function recordObservation(
   const escalated = attentionLevel === "escalated";
   const flagged = flags.length > 0;
   const now = input.recordedAt ?? new Date();
-  const created = await db.$transaction(async (tx) => {
+  const created = await withTransactionRetry(db, async (tx) => {
     const obs = await tx.ltcObservation.create({
       data: {
         organizationId: resident.organizationId,
@@ -590,7 +591,7 @@ export async function reviewObservation(
       : attentionLevelFor(obs.flags);
   const escalated = attentionLevel === "escalated" || input.decision === "escalate";
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.ltcObservation.update({
       where: { id: observationId },
       data: {
@@ -692,7 +693,7 @@ export async function updateObservation(
       : (obs.attentionLevel as "none" | "watch" | "escalated");
   const escalated = attentionLevel === "escalated";
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     if (obs.status === "reviewed") {
       const maxVersion = await tx.ltcObservationVersion.aggregate({
         where: { organizationId: obs.organizationId, observationId },
@@ -784,7 +785,7 @@ export async function closeObservation(db: PrismaClient, ctx: SessionContext, ob
     }
   }
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.ltcObservation.update({
       where: { id: observationId },
       data: { status: "closed", closedAt: now, closedById: ctx.user.id },
@@ -828,7 +829,7 @@ export async function reopenObservation(db: PrismaClient, ctx: SessionContext, o
   if (obs.status !== "closed") throw new Error("Only a closed observation can be reopened.");
   if (!reason.trim()) throw new Error("Say why this observation is reopened.");
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.ltcObservation.update({
       where: { id: observationId },
       data: { status: "reviewed", closedAt: null, closedById: null },
@@ -933,7 +934,7 @@ export async function processReviewOverdue(
       select: { id: true },
     });
     if (already) continue;
-    await db.$transaction(async (tx) => {
+    await withTransactionRetry(db, async (tx) => {
       await writeAuditEvent(tx, {
         organizationId: o.organizationId,
         facilityId: o.facilityId,

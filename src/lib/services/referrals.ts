@@ -20,6 +20,7 @@
 // referralDate + 14 days (routine) / + 2 days (urgent); overdue =
 // open AND now past targetDate. Reporting figures are derived too.
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import type { SessionContext } from "../auth";
 import { hasPermission, PermissionDeniedError } from "../permissions";
 import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "../access";
@@ -244,7 +245,7 @@ export async function createReferralFromDocument(
   const reason = (input.reason ?? "").trim() || "See the referral letter";
   const targetDate = targetDateFor(urgency, referralDate);
 
-  const created = await db.$transaction(async (tx) => {
+  const created = await withTransactionRetry(db, async (tx) => {
     // One row per patient per organisation (matched by name — a
     // reference, not a chart; no date of birth is ever stored).
     let patient = await tx.clinicPatientReference.findFirst({
@@ -566,7 +567,7 @@ export async function updateReferral(
     referralDate: referral.referralDate.toISOString(),
     targetDate: referral.targetDate.toISOString(),
   };
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.clinicReferral.update({ where: { id: referralId }, data: patch });
     await writeAuditEvent(tx, {
       organizationId: referral.organizationId,
@@ -633,7 +634,7 @@ export async function recordFollowUp(
       patientReferenceId: referral.patientReferenceId,
     });
   }
-  const created = await db.$transaction(async (tx) => {
+  const created = await withTransactionRetry(db, async (tx) => {
     const followUp = await tx.referralFollowUp.create({
       data: {
         organizationId: referral.organizationId,
@@ -717,7 +718,7 @@ export async function completeReferral(db: PrismaClient, ctx: SessionContext, re
     }
   }
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.clinicReferral.update({
       where: { id: referralId },
       data: { status: "completed", completedAt: now, completedById: ctx.user.id, stageEnteredAt: now },
@@ -771,7 +772,7 @@ export async function cancelReferral(db: PrismaClient, ctx: SessionContext, refe
   if (referral.status !== "open") throw new Error("Only an open referral can be cancelled.");
   if (!reason.trim()) throw new Error("Say why this referral is cancelled.");
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.clinicReferral.update({
       where: { id: referralId },
       data: { status: "cancelled", cancelledAt: now, cancelReason: reason.trim() },
@@ -832,7 +833,7 @@ export async function reopenReferral(db: PrismaClient, ctx: SessionContext, refe
   }
   if (!reason.trim()) throw new Error("Say why this referral is reopened.");
   const now = new Date();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.clinicReferral.update({
       where: { id: referralId },
       data: {
@@ -944,7 +945,7 @@ export async function processSlaBreaches(
       select: { id: true },
     });
     if (already) continue;
-    await db.$transaction(async (tx) => {
+    await withTransactionRetry(db, async (tx) => {
       const tasks = await tx.task.findMany({
         where: { organizationId: r.organizationId, relatedEntityType: "referral", relatedEntityId: r.id, status: { not: "done" } },
       });

@@ -17,7 +17,7 @@ import bcrypt from "bcryptjs";
 import { authenticator } from "otplib";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import type { PrismaClient, User } from "@prisma/client";
-import { getDb } from "./db";
+import { getDb, withTransactionRetry } from "./db";
 
 // DEFECT (Dec 9 fix): otplib v12 defaults the TOTP verification window
 // to 0 — only the exact current 30-second step is accepted — and
@@ -219,13 +219,17 @@ export async function enrolMfa(
     const n = randomBytes(5).toString("hex").toUpperCase();
     return `${n.slice(0, 5)}-${n.slice(5)}`;
   });
-  await db.$transaction([
-    db.user.update({ where: { id: userId }, data: { mfaEnabled: true, mfaSecret: encryptSecret(secret) } }),
-    db.mfaBackupCode.deleteMany({ where: { userId } }),
-    ...backupCodes.map((code) =>
-      db.mfaBackupCode.create({ data: { userId, codeHash: bcrypt.hashSync(code, bcryptRounds()) } }),
-    ),
-  ]);
+  // Interactive form via withTransactionRetry (P1, Dec 11, 2026):
+  // same writes, healed once if the pooled connection is stale.
+  // encryptSecret/bcrypt are pure computation — safe to re-run; the
+  // backup codes themselves are generated before the transaction.
+  await withTransactionRetry(db, async (tx) => {
+    await tx.user.update({ where: { id: userId }, data: { mfaEnabled: true, mfaSecret: encryptSecret(secret) } });
+    await tx.mfaBackupCode.deleteMany({ where: { userId } });
+    for (const code of backupCodes) {
+      await tx.mfaBackupCode.create({ data: { userId, codeHash: bcrypt.hashSync(code, bcryptRounds()) } });
+    }
+  });
   return { ok: true, backupCodes };
 }
 
@@ -251,10 +255,10 @@ export async function verifyMfa(
   const codes = await db.mfaBackupCode.findMany({ where: { userId: user.id, usedAt: null } });
   for (const row of codes) {
     if (bcrypt.compareSync(code, row.codeHash)) {
-      await db.$transaction([
-        db.mfaBackupCode.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
-        db.session.updateMany({ where: { tokenHash: hashToken(token) }, data: { mfaVerifiedAt: new Date() } }),
-      ]);
+      await withTransactionRetry(db, async (tx) => {
+        await tx.mfaBackupCode.update({ where: { id: row.id }, data: { usedAt: new Date() } });
+        await tx.session.updateMany({ where: { tokenHash: hashToken(token) }, data: { mfaVerifiedAt: new Date() } });
+      });
       return { ok: true };
     }
   }

@@ -12,6 +12,7 @@
 // re-applied. Every job/record/outbound step is hash-chained in the
 // audit log, in the same transaction as its status change.
 import { createHash } from "node:crypto";
+import { withTransactionRetry } from "../db";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { SessionContext } from "../auth";
 import { canonicalJson, writeAuditEvent } from "../audit";
@@ -366,7 +367,7 @@ export async function runSync(
       armed === "timeout"
         ? `${connection.externalSystem.name} did not answer in 10 seconds — no records were changed`
         : `${connection.externalSystem.name} returned an error (500) — no records were changed`;
-    const job = await db.$transaction(async (tx) => {
+    const job = await withTransactionRetry(db, async (tx) => {
       const created = await tx.integrationSyncJob.create({
         data: {
           organizationId: ctx.user.organizationId,
@@ -408,7 +409,7 @@ export async function runSync(
   const page = await adapter.readData(kind);
   const malformedId = armed === "malformed-payload" ? page.malformedExternalId : null;
 
-  const summary = await db.$transaction(async (tx) => {
+  const summary = await withTransactionRetry(db, async (tx) => {
     const job = await tx.integrationSyncJob.create({
       data: {
         organizationId: ctx.user.organizationId,
@@ -568,7 +569,7 @@ export async function testConnection(db: Db, ctx: SessionContext, connectionId: 
     : armed
       ? { ok: false, message: `Test failed — the simulated failure (${armed}) is armed for the next sync. Clear it by running a sync, or ask an Organization Admin.` }
       : await adapter.testConnection();
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.integrationConnection.update({ where: { id: connection.id }, data: { lastTestedAt: new Date() } });
     await writeAuditEvent(tx, {
       organizationId: ctx.user.organizationId,
@@ -590,7 +591,7 @@ export async function setConnectionEnabled(db: Db, ctx: SessionContext, connecti
     throw new PermissionDeniedError("integrations.update", "Only an Organization Admin can enable or disable a connection.");
   }
   const connection = await loadConnection(db, ctx, connectionId);
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.integrationConnection.update({
       where: { id: connection.id },
       data: { status: enabled ? "connected" : "disabled" },
@@ -869,7 +870,7 @@ export async function requestOutboundUpdate(
     where: { connectionId: connection.id, kind: input.kind, targetType: input.targetType, targetId: input.targetId, status: "pending-approval" },
   });
   if (existing) return { id: existing.id, status: existing.status };
-  const created = await db.$transaction(async (tx) => {
+  const created = await withTransactionRetry(db, async (tx) => {
     const row = await tx.integrationOutboundUpdate.create({
       data: {
         organizationId: ctx.user.organizationId,
@@ -923,7 +924,7 @@ export async function approveOutboundUpdate(db: Db, ctx: SessionContext, updateI
   if (!adapter) throw new Error(`No simulator is wired for ${update.connection.externalSystem.name}.`);
   const ack = await adapter.sendApprovedUpdate(update.payloadSummary as Record<string, unknown>);
   const now = new Date();
-  const result = await db.$transaction(async (tx) => {
+  const result = await withTransactionRetry(db, async (tx) => {
     await tx.integrationOutboundUpdate.update({
       where: { id: update.id },
       data: { status: "approved", approvedById: ctx.user.id, approvedAt: now },
@@ -986,7 +987,7 @@ export async function rejectOutboundUpdate(db: Db, ctx: SessionContext, updateId
   if (update.status !== "pending-approval") {
     throw new Error(`This update is ${update.status} — only a pending update can be rejected.`);
   }
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.integrationOutboundUpdate.update({
       where: { id: update.id },
       data: { status: "rejected", rejectionReason: reason.trim() },

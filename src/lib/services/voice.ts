@@ -9,6 +9,7 @@
 // summaries yet. Every call carries simulated: true and the UI marks
 // it "Simulated — demo data".
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import { Prisma as PrismaRuntime } from "@prisma/client";
 import type { SessionContext } from "../auth";
 import { writeAuditEvent } from "../audit";
@@ -176,7 +177,7 @@ export async function startSimulatedCall(db: Db, ctx: SessionContext, input: Sta
   const draft = scenario.retainTranscript ? extractDraftFromTurns(scenario.turns, scenario.callerName) : null;
   const status = draft && endStatus === "completed" ? "in_progress" : endStatus;
 
-  const call = await db.$transaction(async (tx) => {
+  const call = await withTransactionRetry(db, async (tx) => {
     // Raw provider event stored BEFORE processing (idempotency rule,
     // VOICE-ARCHITECTURE §3).
     await tx.voiceProviderEvent.create({
@@ -472,7 +473,7 @@ export async function recordVoiceMessage(
     turns.map((t) => ({ speaker: t.speaker, text: t.text, confidence: t.confidence })),
     input.callerName.trim(),
   );
-  const call = await db.$transaction(async (tx) => {
+  const call = await withTransactionRetry(db, async (tx) => {
     await tx.voiceProviderEvent.create({
       data: {
         organizationId: ctx.user.organizationId,
@@ -712,7 +713,7 @@ export async function reviewVoiceDraft(
   }
   const now = new Date();
   if (decision === "rejected") {
-    await db.$transaction(async (tx) => {
+    await withTransactionRetry(db, async (tx) => {
       await tx.voiceCallOutcome.update({
         where: { id: outcome.id },
         data: { reviewDecision: "rejected", reviewedById: ctx.user.id, reviewedAt: now, reviewReason: opts.reason!.trim() },
@@ -733,7 +734,7 @@ export async function reviewVoiceDraft(
   }
 
   // confirmed / corrected — idempotent task creation via the link row.
-  const result = await db.$transaction(async (tx) => {
+  const result = await withTransactionRetry(db, async (tx) => {
     const existingLink = await tx.voiceActionLink.findUnique({ where: { idempotencyKey: `${call.id}:create_task` } });
     if (existingLink?.targetId) {
       return { taskId: existingLink.targetId, created: false };
@@ -835,7 +836,7 @@ export async function transferVoiceCall(
     facility: call.facility?.name ?? "—",
   };
   const result = await simulatedVoiceAdapter.transferCall(call.providerCallId, { type: input.type, target: input.target.trim() });
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.voiceCall.update({
       where: { id: call.id },
       data: { status: "transferred", endedAt: new Date(), disposition: `Transferred (${input.type}) to ${input.target.trim()}` },
@@ -1167,7 +1168,7 @@ export async function placeOutboundCall(
     });
     throw err;
   }
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.voiceCall.update({
       where: { id: call.id },
       data: { providerCallId: dial.providerCallId, status: dial.status === "queued" || dial.status === "answered" ? "in_progress" : dial.status, idempotencyKey: `${call.id}:outbound` },
@@ -1238,7 +1239,7 @@ export async function recordTranscriptionFailure(
   requireFacilityAccess(ctx, allowed, facility.id);
   const providerCallId = simulatedProviderCallId();
   const startedAt = new Date();
-  const result = await db.$transaction(async (tx) => {
+  const result = await withTransactionRetry(db, async (tx) => {
     const created = await tx.voiceCall.create({
       data: {
         organizationId: ctx.user.organizationId,

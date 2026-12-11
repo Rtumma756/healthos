@@ -5,6 +5,7 @@
 // completed by its assignee or someone with tasks.update; completing
 // another worker's task without reassignment is refused.
 import type { PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import type { SessionContext } from "../auth";
 import { hasPermission, PermissionDeniedError } from "../permissions";
 import { requireFacilityAccess, requireOrgAccess } from "../access";
@@ -56,7 +57,7 @@ export async function createTask(
     // facility — not just be any user in the organisation.
     await requireAssigneeInScope(db, orgId, input.assigneeId, input.facilityId ?? null);
   }
-  const task = await db.$transaction(async (tx) => {
+  const task = await withTransactionRetry(db, async (tx) => {
     const created = await tx.task.create({
       data: {
         organizationId: orgId,
@@ -143,7 +144,7 @@ export async function transitionTask(
     await requireAssigneeInScope(db, task.organizationId, extra.assigneeId as string, task.facilityId);
   }
 
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     let status = task.status;
     let eventType: string = transition;
     let detail = extra.note?.trim() || null;

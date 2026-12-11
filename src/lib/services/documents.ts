@@ -15,6 +15,7 @@
 // confidence; below 0.70 the job/result is needs-review, the document
 // is NOT filed, and the uploader is notified. Nothing auto-files.
 import { createHash } from "node:crypto";
+import { withTransactionRetry } from "../db";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { SessionContext } from "../auth";
 import { hasPermission, PermissionDeniedError } from "../permissions";
@@ -154,7 +155,7 @@ export async function createDocumentRecord(
   ctx: SessionContext,
   input: CreateDocumentInput,
 ): Promise<{ id: string }> {
-  return db.$transaction((tx) => createDocumentRecordInTx(tx, ctx, input));
+  return withTransactionRetry(db, (tx) => createDocumentRecordInTx(tx, ctx, input));
 }
 
 export interface ProcessOutcome {
@@ -319,7 +320,7 @@ export async function reviewAiResult(
       : f,
   );
   const allVerified = updatedFields.length > 0 && updatedFields.every((f) => f.verified);
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.aiProcessingResult.update({
       where: { id: resultId },
       data: {
@@ -375,7 +376,7 @@ export async function confirmDocument(db: PrismaClient, ctx: SessionContext, doc
   const fields = ((result?.output ?? {}) as { fields?: ExtractedField[] }).fields ?? [];
   const unverified = fields.filter((f) => !f.verified);
   if (unverified.length > 0) throw new Error(`Verify every extracted field first — ${unverified.length} still unverified.`);
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     for (const job of needsReviewJobs) {
       await tx.aiProcessingJob.update({ where: { id: job.id }, data: { status: "succeeded" } });
     }
@@ -401,7 +402,7 @@ export async function fileDocument(db: PrismaClient, ctx: SessionContext, docume
   if (!doc) throw new Error("Document not found.");
   await checkDocAccess(db, ctx, doc);
   if (doc.status !== "verified") throw new Error("Only a verified document can be filed — confirm it first.");
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.document.update({ where: { id: documentId }, data: { status: "filed" } });
     await writeAuditEvent(tx, {
       organizationId: doc.organizationId,

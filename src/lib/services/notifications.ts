@@ -4,6 +4,7 @@
 // Every creation runs inside the caller's transaction where one exists,
 // next to the mutation it announces; reads are scoped to the recipient.
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import type { SessionContext } from "../auth";
 import { writeAuditEvent } from "../audit";
 
@@ -94,7 +95,7 @@ export async function markNotificationRead(db: PrismaClient, ctx: SessionContext
     throw new Error("Notification not found.");
   }
   if (n.read) return;
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.notification.update({ where: { id: notificationId }, data: { read: true, readAt: new Date() } });
     await writeAuditEvent(tx, {
       organizationId: n.organizationId,
@@ -107,7 +108,7 @@ export async function markNotificationRead(db: PrismaClient, ctx: SessionContext
 }
 
 export async function markAllNotificationsRead(db: PrismaClient, ctx: SessionContext): Promise<number> {
-  const res = await db.$transaction(async (tx) => {
+  const res = await withTransactionRetry(db, async (tx) => {
     const updated = await tx.notification.updateMany({
       where: { organizationId: ctx.user.organizationId, userId: ctx.user.id, read: false },
       data: { read: true, readAt: new Date() },

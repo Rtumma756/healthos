@@ -8,7 +8,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { getDb } from "./db";
+import { getDb, withTransactionRetry } from "./db";
 import { getCurrentSession } from "./session";
 import { okState, toActionState, type ActionState } from "./action-helpers";
 import { createDepartment, createFacility, createLocation, deleteFacility, updateFacility } from "./services/orgs";
@@ -282,7 +282,7 @@ export async function uploadDocumentAction(_prev: ActionState, fd: FormData): Pr
     // document row without bytes.
     const storagePath = await uploadDocumentBytes(ctx.user.organizationId, docId, 1, bytes, file.type || "application/octet-stream");
     const { text, note } = await extractTextFromUpload(bytes, file.type || "", file.name);
-    await db.$transaction(async (tx) => {
+    await withTransactionRetry(db, async (tx) => {
       await createDocumentRecordInTx(tx, ctx, {
         id: docId,
         title,

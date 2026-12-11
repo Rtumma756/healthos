@@ -4,6 +4,7 @@
 // server-side, and writes an audit event in the same transaction as the
 // mutation. Deny by default: no permission = PermissionDeniedError.
 import type { PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import type { SessionContext } from "../auth";
 import { hasPermission, PermissionDeniedError } from "../permissions";
 import { requireFacilityAccess, requireOrgAccess } from "../access";
@@ -32,7 +33,7 @@ export async function createFacility(
   need(ctx, "facilities", "create");
   requireName(input.name);
   const orgId = ctx.user.organizationId;
-  const facility = await db.$transaction(async (tx) => {
+  const facility = await withTransactionRetry(db, async (tx) => {
     const created = await tx.facility.create({
       data: {
         organizationId: orgId,
@@ -71,7 +72,7 @@ export async function updateFacility(
   const existing = await db.facility.findUnique({ where: { id: facilityId } });
   if (!existing) throw new Error("Facility not found.");
   requireOrgAccess(ctx, existing.organizationId);
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.facility.update({
       where: { id: facilityId },
       data: {
@@ -101,7 +102,7 @@ export async function deleteFacility(db: Db, ctx: SessionContext, facilityId: st
   requireOrgAccess(ctx, existing.organizationId);
   const inUse = await db.task.count({ where: { facilityId } });
   if (inUse > 0) throw new Error("This facility still has tasks. Move or finish them first.");
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.facility.delete({ where: { id: facilityId } });
     await writeAuditEvent(tx, {
       organizationId: existing.organizationId,
@@ -126,7 +127,7 @@ export async function createLocation(
   requireOrgAccess(ctx, facility.organizationId);
   const allowed = await db.userFacilityAccess.findMany({ where: { userId: ctx.user.id }, select: { facilityId: true } });
   requireFacilityAccess(ctx, allowed.map((a) => a.facilityId), input.facilityId);
-  const location = await db.$transaction(async (tx) => {
+  const location = await withTransactionRetry(db, async (tx) => {
     const created = await tx.location.create({
       data: {
         organizationId: facility.organizationId,
@@ -162,7 +163,7 @@ export async function createDepartment(
   requireOrgAccess(ctx, facility.organizationId);
   const allowed = await db.userFacilityAccess.findMany({ where: { userId: ctx.user.id }, select: { facilityId: true } });
   requireFacilityAccess(ctx, allowed.map((a) => a.facilityId), input.facilityId);
-  const department = await db.$transaction(async (tx) => {
+  const department = await withTransactionRetry(db, async (tx) => {
     const created = await tx.department.create({
       data: {
         organizationId: facility.organizationId,

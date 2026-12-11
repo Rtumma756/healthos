@@ -25,6 +25,7 @@
 // referrals.update (Facility Manager / Organization Admin) — per the
 // status comment on ClinicAppointmentReference.
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import type { SessionContext } from "../auth";
 import { hasPermission, PermissionDeniedError } from "../permissions";
 import { facilityIdsFor, requireFacilityAccess, requireOrgAccess } from "../access";
@@ -430,7 +431,7 @@ export async function createAppointment(
     locationId: input.locationId ?? null,
     patientReferenceId: referral.patientReferenceId,
   });
-  const created = await db.$transaction(async (tx) => {
+  const created = await withTransactionRetry(db, async (tx) => {
     const appt = await tx.clinicAppointmentReference.create({
       data: {
         organizationId: referral.organizationId,
@@ -521,7 +522,7 @@ export async function updateAppointment(
     locationId: appointment.locationId,
     location: appointment.location,
   };
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.clinicAppointmentReference.update({ where: { id: appointmentId }, data: patch });
     await writeAuditEvent(tx, {
       organizationId: appointment.organizationId,
@@ -572,7 +573,7 @@ export async function setAppointmentStatus(
         : `A ${APPOINTMENT_STATUS_LABELS[from]?.toLowerCase() ?? from} appointment cannot move to ${APPOINTMENT_STATUS_LABELS[status]?.toLowerCase() ?? status}.`,
     );
   }
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.clinicAppointmentReference.update({ where: { id: appointmentId }, data: { status } });
     await writeAuditEvent(tx, {
       organizationId: appointment.organizationId,

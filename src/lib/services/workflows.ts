@@ -22,6 +22,7 @@
 // writes an audit event in the same transaction and notifies the
 // starter that the next step is waiting.
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "../db";
 import type { SessionContext } from "../auth";
 import { hasPermission, PermissionDeniedError } from "../permissions";
 import { requireFacilityAccess, requireOrgAccess } from "../access";
@@ -100,7 +101,7 @@ export async function createTemplate(
   if (!name) throw new Error("Give the template a name.");
   const steps = input.steps.map((s) => s.trim()).filter(Boolean);
   if (steps.length < 2) throw new Error("A template needs at least two steps.");
-  const created = await db.$transaction(async (tx) => {
+  const created = await withTransactionRetry(db, async (tx) => {
     const t = await tx.workflowTemplate.create({
       data: {
         organizationId: ctx.user.organizationId,
@@ -138,7 +139,7 @@ export async function startWorkflow(
     const allowed = await db.userFacilityAccess.findMany({ where: { userId: ctx.user.id }, select: { facilityId: true } });
     requireFacilityAccess(ctx, allowed.map((a) => a.facilityId), input.facilityId);
   }
-  const inst = await db.$transaction(async (tx) => {
+  const inst = await withTransactionRetry(db, async (tx) => {
     const created = await tx.workflowInstance.create({
       data: {
         organizationId: ctx.user.organizationId,
@@ -454,7 +455,7 @@ export async function advanceWorkflow(db: PrismaClient, ctx: SessionContext, ins
   if (idx < 0) throw new Error("This workflow has no current step.");
   if (idx >= steps.length - 1) throw new Error("This is the last step — complete the workflow instead of advancing.");
   const next = steps[idx + 1];
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.workflowInstance.update({ where: { id: inst.id }, data: { currentStep: next.id } });
     await writeAuditEvent(tx, {
       organizationId: inst.organizationId,
@@ -479,7 +480,7 @@ export async function completeWorkflow(db: PrismaClient, ctx: SessionContext, in
   if (steps.length > 0 && inst.currentStep !== steps[steps.length - 1].id) {
     throw new Error("Finish every step before completing — advance to the last step first.");
   }
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.workflowInstance.update({
       where: { id: inst.id },
       data: { status: "completed", finishedAt: new Date() },
@@ -502,7 +503,7 @@ export async function cancelWorkflow(db: PrismaClient, ctx: SessionContext, inst
   const inst = await loadInstance(db, ctx, instanceId);
   if (inst.status !== "running") throw new Error("This workflow is not running.");
   if (!reason.trim()) throw new Error("Say why this workflow is cancelled.");
-  await db.$transaction(async (tx) => {
+  await withTransactionRetry(db, async (tx) => {
     await tx.workflowInstance.update({
       where: { id: inst.id },
       data: { status: "cancelled", finishedAt: new Date(), context: { ...((inst.context ?? {}) as object), cancelReason: reason.trim() } },

@@ -8,6 +8,7 @@
 //     `SET LOCAL app.tenant_id`, so the RLS policies in supabase/rls.sql
 //     also bind for that transaction (defence in depth).
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { withTransactionRetry } from "./db";
 import type { SessionContext } from "./auth";
 
 export class TenantAccessError extends Error {
@@ -73,7 +74,7 @@ export async function withTenant<T>(
   organizationId: string,
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
-  return db.$transaction(async (tx) => {
+  return withTransactionRetry(db, async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.tenant_id', ${organizationId}, true)`;
     return fn(tx);
   });
