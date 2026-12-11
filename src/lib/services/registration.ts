@@ -4,12 +4,22 @@
 // approves it (see signIn in src/lib/auth.ts, which rejects pending
 // accounts with a plain-words message). Approval assigns a role —
 // the lowest-privilege role (Auditor, read-only) unless the admin
-// picks one — and the approved user then goes through the EXISTING
-// MFA enrolment flow (/auth/mfa/setup) before first sign-in
-// completes; nothing here builds a parallel auth system.
-// Every step writes a hash-chained audit event (auth.register,
-// auth.approve, auth.reject). No real PHI is collected or stored
-// here — name, email, and a free-text facility/organisation request.
+// picks one — AND at least one facility: an approved account with no
+// facility access sees nothing (D3, Dec 10 QA — the account saw "0
+// facilities you can see", 0 referrals, and could not book). The
+// admin picks facilities on the approval form; the free-text facility
+// request is matched to a facility and pre-selected when it matches
+// exactly (case-insensitive, trimmed, single unambiguous match only).
+// Approving with no facility is refused — a blind approved account is
+// exactly the bug. Facilities can also be granted/revoked afterwards
+// (setUserFacilities, same Organization Admin gate, audited), which
+// repairs accounts approved before this fix. The approved user then
+// goes through the EXISTING MFA enrolment flow (/auth/mfa/setup)
+// before first sign-in completes; nothing here builds a parallel auth
+// system. Every step writes a hash-chained audit event
+// (auth.register, auth.approve, auth.reject, users.facilities). No
+// real PHI is collected or stored here — name, email, and a free-text
+// facility/organisation request.
 import type { PrismaClient } from "@prisma/client";
 import { hashPassword, validatePassword, type SessionContext } from "../auth";
 import { writeAuditEvent } from "../audit";
@@ -153,17 +163,81 @@ export interface PendingRegistration {
   email: string;
   registrationRequest: string | null;
   createdAt: Date;
+  /** Facility the free-text request matched exactly, or null when it
+   *  matched nothing (or matched more than one). The approval form
+   *  pre-selects this; the admin still chooses explicitly. */
+  matchedFacilityId: string | null;
+}
+
+export interface FacilityOption {
+  id: string;
+  name: string;
+}
+
+/** Facilities of one organisation, by name — the approval form's
+ *  picker and the facility-assignment control both list these. */
+export async function listOrganizationFacilities(
+  db: PrismaClient,
+  organizationId: string,
+): Promise<FacilityOption[]> {
+  const rows = await db.facility.findMany({
+    where: { organizationId },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
+  });
+  return rows;
+}
+
+/** Facilities one user can see (their UserFacilityAccess rows), by
+ *  name — what the organisation page shows per person. */
+export async function listUserFacilities(
+  db: PrismaClient,
+  organizationId: string,
+  userId: string,
+): Promise<FacilityOption[]> {
+  const rows = await db.userFacilityAccess.findMany({
+    where: { organizationId, userId },
+    include: { facility: { select: { id: true, name: true } } },
+    orderBy: { facility: { name: "asc" } },
+  });
+  return rows.map((r) => ({ id: r.facility.id, name: r.facility.name }));
+}
+
+function normalizeFacilityName(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+/** Match a free-text facility request to a facility: exact name
+ *  match, case-insensitive, trimmed — and only when exactly one
+ *  facility in the org matches. No match, or two facilities that
+ *  differ only by case/spelling, returns null so the admin chooses
+ *  explicitly instead of the system guessing. */
+export function matchFacilityRequest(
+  facilities: FacilityOption[],
+  request: string | null | undefined,
+): FacilityOption | null {
+  const wanted = normalizeFacilityName(request ?? "");
+  if (!wanted) return null;
+  const matches = facilities.filter((f) => normalizeFacilityName(f.name) === wanted);
+  return matches.length === 1 ? matches[0]! : null;
 }
 
 export async function listPendingRegistrations(
   db: PrismaClient,
   organizationId: string,
 ): Promise<PendingRegistration[]> {
-  return db.user.findMany({
-    where: { organizationId, status: PENDING_STATUS },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, name: true, email: true, registrationRequest: true, createdAt: true },
-  });
+  const [rows, facilities] = await Promise.all([
+    db.user.findMany({
+      where: { organizationId, status: PENDING_STATUS },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true, email: true, registrationRequest: true, createdAt: true },
+    }),
+    listOrganizationFacilities(db, organizationId),
+  ]);
+  return rows.map((u) => ({
+    ...u,
+    matchedFacilityId: matchFacilityRequest(facilities, u.registrationRequest)?.id ?? null,
+  }));
 }
 
 function requireApprover(admin: SessionContext): void {
@@ -173,13 +247,25 @@ function requireApprover(admin: SessionContext): void {
   requirePermission(admin.user.roles, "users", "update");
 }
 
-export type ReviewResult = { ok: true; role?: string } | { ok: false; error: string };
+export type ReviewResult =
+  | { ok: true; role?: string; facilities?: string[] }
+  | { ok: false; error: string };
 
+/** Approve a pending account: role + at least one facility, all in
+ *  one transaction with the audit event, so an approval can never
+ *  land half-done. `opts.facilityIds` is the admin's explicit choice
+ *  from the approval form: when it is present (even empty) it is
+ *  honoured as-is — an empty explicit choice is refused, never
+ *  silently filled in. When it is omitted, the free-text facility
+ *  request is matched exactly (see matchFacilityRequest); when that
+ *  matches nothing, approval is refused with a plain-words message
+ *  telling the admin to pick a facility. */
 export async function approveRegistration(
   db: PrismaClient,
   admin: SessionContext,
   userId: string,
   roleName?: string,
+  opts?: { facilityIds?: string[] },
 ): Promise<ReviewResult> {
   requireApprover(admin);
   const role = (roleName ?? "").trim() || DEFAULT_APPROVAL_ROLE;
@@ -199,6 +285,33 @@ export async function approveRegistration(
   if (!roleRow) {
     return { ok: false, error: "That role does not exist in this organisation." };
   }
+  const facilities = await listOrganizationFacilities(db, user.organizationId);
+  const byId = new Map(facilities.map((f) => [f.id, f]));
+  let granted: FacilityOption[];
+  if (opts?.facilityIds !== undefined) {
+    // Explicit choice from the approval form — honour it as-is.
+    const chosen = [...new Set(opts.facilityIds.map((id) => id.trim()).filter(Boolean))];
+    if (chosen.length === 0) {
+      return {
+        ok: false,
+        error: "Pick at least one facility — without one this account sees nothing after approval.",
+      };
+    }
+    const unknown = chosen.find((id) => !byId.has(id));
+    if (unknown) {
+      return { ok: false, error: "One of the facilities chosen no longer exists. Pick again." };
+    }
+    granted = chosen.map((id) => byId.get(id)!);
+  } else {
+    const matched = matchFacilityRequest(facilities, user.registrationRequest);
+    if (!matched) {
+      return {
+        ok: false,
+        error: "Pick at least one facility — nothing matched what this person asked for, and without one the account sees nothing after approval.",
+      };
+    }
+    granted = [matched];
+  }
   await db.$transaction(async (tx) => {
     await tx.user.update({ where: { id: user.id }, data: { status: "active" } });
     await tx.userRole.create({
@@ -209,6 +322,14 @@ export async function approveRegistration(
       update: { status: "active" },
       create: { organizationId: user.organizationId, userId: user.id, status: "active" },
     });
+    await tx.userFacilityAccess.createMany({
+      data: granted.map((f) => ({
+        organizationId: user.organizationId,
+        userId: user.id,
+        facilityId: f.id,
+      })),
+      skipDuplicates: true,
+    });
     await writeAuditEvent(tx, {
       organizationId: user.organizationId,
       actorId: admin.user.id,
@@ -216,10 +337,69 @@ export async function approveRegistration(
       entityType: "User",
       entityId: user.id,
       before: { status: PENDING_STATUS },
-      after: { status: "active", role },
+      after: { status: "active", role, facilities: granted.map((f) => f.name) },
     });
   });
-  return { ok: true, role };
+  return { ok: true, role, facilities: granted.map((f) => f.name) };
+}
+
+export type FacilityAssignmentResult =
+  | { ok: true; facilities: string[] }
+  | { ok: false; error: string };
+
+/** Grant/revoke facility access for an already-approved user — the
+ *  repair path for accounts approved before the D3 fix, and for
+ *  access changes afterwards. Same Organization Admin gate as
+ *  approval; the full replacement (old rows out, new rows in) and
+ *  the audit event land in one transaction. An empty list is a
+ *  legitimate explicit choice (remove all access — the account then
+ *  sees nothing until facilities are granted again); it is audited
+ *  as such, never silent. */
+export async function setUserFacilities(
+  db: PrismaClient,
+  admin: SessionContext,
+  userId: string,
+  facilityIds: string[],
+): Promise<FacilityAssignmentResult> {
+  requireApprover(admin);
+  const user = await db.user.findUnique({ where: { id: userId } });
+  if (!user || user.organizationId !== admin.user.organizationId) {
+    return { ok: false, error: "That account was not found." };
+  }
+  if (user.status !== "active") {
+    return { ok: false, error: "Approve the account first — facilities are granted at approval or after the account is active." };
+  }
+  const facilities = await listOrganizationFacilities(db, user.organizationId);
+  const byId = new Map(facilities.map((f) => [f.id, f]));
+  const chosen = [...new Set(facilityIds.map((id) => id.trim()).filter(Boolean))];
+  const unknown = chosen.find((id) => !byId.has(id));
+  if (unknown) {
+    return { ok: false, error: "One of the facilities chosen no longer exists. Pick again." };
+  }
+  const granted = chosen.map((id) => byId.get(id)!);
+  const before = await listUserFacilities(db, user.organizationId, user.id);
+  await db.$transaction(async (tx) => {
+    await tx.userFacilityAccess.deleteMany({ where: { userId: user.id } });
+    if (granted.length > 0) {
+      await tx.userFacilityAccess.createMany({
+        data: granted.map((f) => ({
+          organizationId: user.organizationId,
+          userId: user.id,
+          facilityId: f.id,
+        })),
+      });
+    }
+    await writeAuditEvent(tx, {
+      organizationId: user.organizationId,
+      actorId: admin.user.id,
+      action: "users.facilities",
+      entityType: "User",
+      entityId: user.id,
+      before: { facilities: before.map((f) => f.name) },
+      after: { facilities: granted.map((f) => f.name) },
+    });
+  });
+  return { ok: true, facilities: granted.map((f) => f.name) };
 }
 
 export async function rejectRegistration(

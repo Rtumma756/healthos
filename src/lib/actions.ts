@@ -79,7 +79,7 @@ import {
   updateAppointment,
 } from "./services/appointments";
 import { markAllNotificationsRead, markNotificationRead } from "./services/notifications";
-import { approveRegistration, rejectRegistration } from "./services/registration";
+import { approveRegistration, rejectRegistration, setUserFacilities } from "./services/registration";
 import { getInboxItems, relatedLinkForInboxItem } from "./services/inbox";
 import {
   closeObservation,
@@ -1169,12 +1169,42 @@ export async function approveRegistrationAction(_prev: ActionState, fd: FormData
   if (!("user" in ctx)) return ctx;
   const userId = formStr(fd, "userId");
   const role = formStr(fd, "role");
+  // The approval form always renders the facility picker, so the
+  // submitted list is the admin's explicit choice — an empty list
+  // means "unchecked everything" and the service refuses it rather
+  // than silently approving a blind account (D3).
+  const facilityIds = fd.getAll("facilityIds").map((v) => String(v));
   if (!userId) return { ok: false, message: "Choose an account to approve." };
   try {
-    const result = await approveRegistration(getDb(), ctx, userId, role || undefined);
+    const result = await approveRegistration(getDb(), ctx, userId, role || undefined, { facilityIds });
     if (!result.ok) return { ok: false, message: result.error };
     revalidatePath("/app/organizations");
-    return okState(`Account approved — signed in with the ${result.role} role after setting up two-factor sign-in.`);
+    const facilities = (result.facilities ?? []).join(", ");
+    return okState(`Account approved — signed in with the ${result.role} role after setting up two-factor sign-in. It can see: ${facilities}.`);
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+// ---------- Facility assignment for existing users (D3 repair) ----------
+// Grant/revoke facility access for an already-approved user, from
+// /app/organizations. Same Organization Admin gate as approval; an
+// empty list removes all access (explicit, audited — never silent).
+export async function setUserFacilitiesAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await authed();
+  if (!("user" in ctx)) return ctx;
+  const userId = formStr(fd, "userId");
+  const facilityIds = fd.getAll("facilityIds").map((v) => String(v));
+  if (!userId) return { ok: false, message: "Choose a person to update." };
+  try {
+    const result = await setUserFacilities(getDb(), ctx, userId, facilityIds);
+    if (!result.ok) return { ok: false, message: result.error };
+    revalidatePath("/app/organizations");
+    return okState(
+      result.facilities.length > 0
+        ? `Facility access updated — this person can now see: ${result.facilities.join(", ")}.`
+        : "Facility access updated — this person can now see no facilities.",
+    );
   } catch (e) {
     return toActionState(e);
   }

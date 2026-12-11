@@ -29,6 +29,11 @@ beforeAll(async () => {
   db = testDb();
   const org = await makeOrg(db);
   orgId = org.id;
+  // Facilities the auto-match can resolve: the default registration
+  // request in this file is "Maple Grove LTC" (D3 — approval grants
+  // the matched facility when the admin picks none explicitly).
+  await db.facility.create({ data: { organizationId: orgId, name: "Maple Grove LTC", kind: "ltc" } });
+  await db.facility.create({ data: { organizationId: orgId, name: "Riverside Clinic", kind: "clinic" } });
   // The seeded roles for the review: an admin to approve/reject, and
   // the roles an approval can assign. (makeUser creates a role row
   // when asked; the built-in names match the permission matrix.)
