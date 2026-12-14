@@ -214,9 +214,6 @@
 .hos-nav-scroll {
   overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
 }
-@media (max-width:1023px) {
-  .hos-nav-scroll { mask-image: linear-gradient(90deg, #000 94%, transparent); }
-}
 .hos-nav-scroll::-webkit-scrollbar { display:none; }
 .hos-trust-strip { background: linear-gradient(90deg, rgba(0,104,245,.08), rgba(20,184,166,.10)); }
 @media (min-width:600px) and (max-width:1023px) {
