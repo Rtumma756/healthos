@@ -9,6 +9,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 export type NavItem = { href: string; label: string };
 
@@ -103,6 +104,12 @@ export function AppBreadcrumb() {
 
 export function AppNav({ items, unread }: { items: NavItem[]; unread: number }) {
   const pathname = usePathname() ?? "/app";
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    navRef.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [pathname]);
   const isActive = (href: string) =>
     href === "/app" ? pathname === "/app" : pathname === href || pathname.startsWith(`${href}/`);
   const clinicActive = pathname.startsWith("/app/clinics");
@@ -130,7 +137,7 @@ export function AppNav({ items, unread }: { items: NavItem[]; unread: number }) 
           </Link>
         </div>
       </div>
-      <nav className="hos-nav-scroll mx-auto max-w-7xl px-4 pb-2 sm:px-6" aria-label="Sections">
+      <nav ref={navRef} className="hos-nav-scroll mx-auto max-w-7xl px-4 pb-2 sm:px-6" aria-label="Sections">
         <ul className="flex w-max gap-1 min-[1024px]:w-auto min-[1024px]:flex-wrap">
           {items.map((n) => {
             const active = isActive(n.href);

@@ -202,7 +202,7 @@
   border-radius: 16px;
   transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
 }
-@media (hover:hover) {
+@media (hover:hover) and (prefers-reduced-motion: no-preference) {
   .hos-card:hover {
     transform: translateY(-2px);
     box-shadow: 0 20px 44px -16px rgba(11,35,72,.28), 0 2px 8px rgba(11,35,72,.06);
@@ -213,7 +213,9 @@
 @keyframes hos-route-in { from { opacity:0; transform: translateY(6px);} to { opacity:1; transform:none;} }
 .hos-nav-scroll {
   overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
-  mask-image: linear-gradient(90deg, #000 92%, transparent);
+}
+@media (max-width:1023px) {
+  .hos-nav-scroll { mask-image: linear-gradient(90deg, #000 94%, transparent); }
 }
 .hos-nav-scroll::-webkit-scrollbar { display:none; }
 .hos-trust-strip { background: linear-gradient(90deg, rgba(0,104,245,.08), rgba(20,184,166,.10)); }
@@ -383,9 +385,20 @@ textarea.hos-field {
   border-radius: 16px;
   transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
 }
-@media (hover:hover) {
+@media (hover:hover) and (prefers-reduced-motion: no-preference) {
   .ds-card:hover {
     transform: translateY(-2px);
     box-shadow: 0 20px 44px -16px rgba(11,35,72,.28), 0 2px 8px rgba(11,35,72,.06);
   }
 }
+
+/* QA fix round 1: dark glass header, reduced-motion lift off */
+@media (prefers-color-scheme: dark) {
+  .hos-hero .hos-glass-header {
+    background: rgba(11,35,72,.85);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hos-card:hover, .ds-card:hover { transform: none !important; }
+}
+html { scroll-padding-top: 76px; }

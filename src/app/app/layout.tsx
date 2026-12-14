@@ -59,23 +59,23 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="hos-app-surface min-h-screen">
-      <header className="hos-glass-header sticky top-0 z-20 border-b border-border">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
+      <header className="border-b border-border bg-surface">
+        <div className="hos-glass-header sticky top-0 z-20"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Link href="/app" className="shrink-0 text-lg font-bold text-navy hover:no-underline">
               Health<span className="text-accent">OS</span>
             </Link>
-            <span className="max-w-[38vw] truncate text-sm text-ink-2 min-[840px]:max-w-none">
+            <span title={org?.name ?? "HealthOS"} className="hidden max-w-[30vw] truncate text-sm text-ink-2 min-[600px]:inline min-[840px]:max-w-none">
               {org?.name ?? "HealthOS"}
             </span>
           </div>
           <div className="flex items-center gap-3 text-sm">
-            <span className="max-w-[34vw] truncate text-ink-2 min-[600px]:max-w-none">
+            <span title={`${ctx.user.name} · ${ctx.user.roles.join(", ")}`} className="max-w-[42vw] truncate text-ink-2 min-[600px]:max-w-none">
               {ctx.user.name} · {ctx.user.roles.join(", ")}
             </span>
             <SignOutButton />
           </div>
-        </div>
+        </div></div>
         <AppNav items={visibleNav} unread={unread} />
         <AppBreadcrumb />
       </header>
