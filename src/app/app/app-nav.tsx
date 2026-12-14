@@ -77,7 +77,7 @@ export function AppBreadcrumb() {
   });
   return (
     <nav aria-label="Breadcrumb" className="border-t border-border bg-surface">
-      <ol className="mx-auto flex max-w-6xl flex-wrap items-center gap-1 px-4 py-2 text-sm">
+      <ol className="mx-auto flex max-w-7xl flex-wrap items-center gap-1 px-4 py-2 text-sm sm:px-6">
         {crumbs.map((c, i) => (
           <li key={`${c.label}-${i}`} className="flex items-center gap-1">
             {i > 0 ? (
@@ -111,11 +111,11 @@ export function AppNav({ items, unread }: { items: NavItem[]; unread: number }) 
   const moduleCls = (active: boolean) =>
     active
       ? "inline-flex min-h-12 items-center rounded-full border border-accent bg-accent px-3 py-1.5 text-sm font-semibold text-white"
-      : "inline-flex min-h-12 items-center rounded-full border border-border bg-white px-3 py-1.5 text-sm font-semibold text-ink hover:bg-muted-surface";
+      : "inline-flex min-h-12 items-center rounded-full border border-border bg-surface px-3 py-1.5 text-sm font-semibold text-ink hover:bg-muted-surface";
 
   return (
     <>
-      <div className="mx-auto max-w-6xl px-4 pb-3">
+      <div className="mx-auto max-w-7xl px-4 pb-3 sm:px-6">
         <div className="flex gap-2" role="tablist" aria-label="Modules">
           <Link
             href="/app/clinics"
@@ -130,8 +130,8 @@ export function AppNav({ items, unread }: { items: NavItem[]; unread: number }) 
           </Link>
         </div>
       </div>
-      <nav className="mx-auto max-w-6xl px-4 pb-2" aria-label="Sections">
-        <ul className="flex flex-wrap gap-1">
+      <nav className="hos-nav-scroll mx-auto max-w-7xl px-4 pb-2 sm:px-6" aria-label="Sections">
+        <ul className="flex w-max gap-1 min-[1024px]:w-auto min-[1024px]:flex-wrap">
           {items.map((n) => {
             const active = isActive(n.href);
             return (
@@ -141,8 +141,8 @@ export function AppNav({ items, unread }: { items: NavItem[]; unread: number }) 
                   aria-current={active ? "page" : undefined}
                   className={
                     active
-                      ? "inline-flex min-h-12 items-center rounded-md bg-accent-tint px-3 py-2 text-sm font-semibold text-accent underline decoration-accent decoration-2 underline-offset-4"
-                      : "inline-flex min-h-12 items-center rounded-md px-3 py-2 text-sm font-semibold text-ink-2 hover:bg-muted-surface hover:text-ink"
+                      ? "inline-flex min-h-12 shrink-0 items-center whitespace-nowrap rounded-full bg-accent-tint px-3 py-2 text-sm font-semibold text-accent underline decoration-accent decoration-2 underline-offset-4"
+                      : "inline-flex min-h-12 shrink-0 items-center whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold text-ink-2 hover:bg-muted-surface hover:text-ink"
                   }
                 >
                   {n.label}

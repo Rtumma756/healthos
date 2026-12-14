@@ -58,19 +58,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     : 0;
 
   return (
-    <div className="min-h-screen bg-page">
-      <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+    <div className="hos-app-surface min-h-screen">
+      <header className="hos-glass-header sticky top-0 z-20 border-b border-border">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Link href="/app" className="shrink-0 text-lg font-bold text-navy hover:no-underline">
               Health<span className="text-accent">OS</span>
             </Link>
-            <span className="hidden truncate text-sm text-ink-2 min-[840px]:inline">
+            <span className="max-w-[38vw] truncate text-sm text-ink-2 min-[840px]:max-w-none">
               {org?.name ?? "HealthOS"}
             </span>
           </div>
           <div className="flex items-center gap-3 text-sm">
-            <span className="hidden truncate text-ink-2 min-[600px]:inline">
+            <span className="max-w-[34vw] truncate text-ink-2 min-[600px]:max-w-none">
               {ctx.user.name} · {ctx.user.roles.join(", ")}
             </span>
             <SignOutButton />
@@ -79,7 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <AppNav items={visibleNav} unread={unread} />
         <AppBreadcrumb />
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className="hos-route mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <DemoBanner />
         {children}
       </main>

@@ -174,7 +174,7 @@ export default async function DashboardPage() {
         sub="Here is what needs attention today — most urgent first."
       />
 
-      <Card className="p-4">
+      <Card className="p-5 sm:p-6">
         <h2 className="text-h2">Needs your attention</h2>
         {nextActions.length === 0 ? (
           <EmptyState
@@ -213,7 +213,7 @@ export default async function DashboardPage() {
         )}
       </Card>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 min-[840px]:grid-cols-4">
+      <div className="hos-tablet-grid mt-5 grid grid-cols-2 gap-4 min-[1024px]:grid-cols-4">
         {canReadReferrals && (
           <KpiCard
             label="Open referrals"
@@ -264,7 +264,7 @@ export default async function DashboardPage() {
         )}
       </div>
 
-      <div className="mt-4 grid gap-4 min-[840px]:grid-cols-2">
+      <div className="mt-5 grid gap-5 min-[768px]:grid-cols-2">
         <Card className="p-4">
           <h2 className="text-h2">Upcoming appointments</h2>
           {upcomingAppointments.length === 0 ? (

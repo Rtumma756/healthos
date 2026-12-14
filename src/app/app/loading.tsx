@@ -15,7 +15,7 @@ export default function AppLoading() {
         <Skeleton className="h-11 w-32" label="Loading filter" />
         <Skeleton className="h-11 w-32" label="Loading filter" />
       </div>
-      <div className="rounded-lg border border-border bg-white p-4 shadow-card">
+      <div className="hos-card border border-border bg-surface p-4 shadow-card">
         <Skeleton className="h-5 w-48" label="Loading content" />
         <Skeleton className="mt-3 h-4 w-full" label="Loading row" />
         <Skeleton className="mt-2 h-4 w-full" label="Loading row" />

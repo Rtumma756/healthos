@@ -20,7 +20,7 @@ export function Callout({ tone, children }: { tone: "info" | "warn" | "bad" | "g
 }
 
 export function Card({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
-  return <div id={id} className={`rounded-lg border border-border bg-white shadow-card ${className}`}>{children}</div>;
+  return <div id={id} className={`hos-card border border-border bg-surface shadow-card ${className}`}>{children}</div>;
 }
 
 export function PageHeader({ title, sub, action }: { title: string; sub?: string; action?: ReactNode }) {
@@ -113,7 +113,7 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
 /** Synthetic-data banner — on every signed-in screen (PHIPA discipline). */
 export function DemoBanner() {
   return (
-    <div className="mb-4 rounded-lg border border-warn bg-warn-bg px-3 py-2 text-sm text-warn">
+    <div className="mb-4 rounded-2xl border border-warn bg-warn-bg px-4 py-3 text-sm text-warn shadow-card">
       Synthetic demo data — no real patient or resident information. Nothing here is a clinical record.
     </div>
   );

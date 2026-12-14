@@ -56,26 +56,32 @@ const FLOW = [
 const MODULES = [
   {
     title: "Clinic Operations",
+    icon: "M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2",
     body: "Referrals, SLA, follow-ups and appointments — one record, one trail.",
   },
   {
     title: "LTC Operations",
+    icon: "M12 21s-7-4.6-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6C19 16.4 12 21 12 21z",
     body: "Observations and shift handovers, signed by both shifts and locked.",
   },
   {
     title: "Inbox",
+    icon: "M4 6h16M4 12h16M4 18h10",
     body: "Everything needing attention, most urgent first, with its next action.",
   },
   {
     title: "Voice",
+    icon: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
     body: "Calls and messages drafted by the system, reviewed by a person — nothing auto-filed.",
   },
   {
     title: "Integrations",
+    icon: "M8 7h13M8 12h13M8 17h13M3.5 7h.01M3.5 12h.01M3.5 17h.01",
     body: "Simulated EMR and care-records sync, every record in a ledger.",
   },
   {
     title: "Reports",
+    icon: "M4 20V10M10 20V4M16 20v-7M22 20H2",
     body: "Figures that link back to the lists they came from. No number without its source.",
   },
 ];
@@ -117,8 +123,8 @@ function StepIcon({ d }: { d: string }) {
 export default function HomePage() {
   return (
     <div className="hos-hero min-h-screen bg-page">
-      <header className="sticky top-0 z-10 border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+      <header className="hos-glass-header sticky top-0 z-20 border-b border-border">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <a href="/" className="text-lg font-bold text-navy">
             Health<span className="text-accent">OS</span>
           </a>
@@ -142,14 +148,14 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pb-16">
-        <section className="hos-hero-wash -mx-4 px-4 pt-10 pb-12 md:pt-14">
-          <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_1fr]">
+      <main className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
+        <section className="hos-hero-wash -mx-4 px-4 pt-12 pb-14 sm:-mx-6 sm:px-6 md:pt-20 md:pb-20">
+          <div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-[1.05fr_1fr]">
             <div>
               <p className="inline-flex rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-accent">
                 Clinical Operations Platform
               </p>
-              <h1 className="mt-4 text-[36px] leading-[1.1] font-bold text-navy md:text-[48px]">
+              <h1 className="mt-4 text-[40px] leading-[1.05] font-bold tracking-tight text-navy md:text-[64px]">
                 Less administration.
                 <br />
                 <span className="text-accent">
@@ -157,7 +163,7 @@ export default function HomePage() {
                   <span className="underline decoration-teal decoration-[3px] underline-offset-4">care.</span>
                 </span>
               </h1>
-              <p className="mt-4 max-w-lg text-base text-ink-2">
+              <p className="mt-5 max-w-xl text-lg text-ink-2">
                 Connect referrals, appointments, care coordination and follow-ups in one simple workspace.
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -182,7 +188,7 @@ export default function HomePage() {
             </div>
 
             <div aria-label="HealthOS dashboard preview — demo tenant, synthetic data">
-              <div className="overflow-hidden rounded-2xl border border-border shadow-card">
+              <div className="overflow-hidden rounded-[28px] border border-border shadow-modal">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/hero-clinic.jpg"
@@ -190,7 +196,7 @@ export default function HomePage() {
                   className="h-[260px] w-full object-cover object-[50%_18%] sm:h-[320px] lg:h-[340px]"
                 />
               </div>
-              <div className="relative z-10 mx-3 -mt-20 rounded-xl border border-border bg-surface p-4 shadow-modal sm:mx-6">
+              <div className="hos-card relative z-10 mx-3 -mt-20 rounded-[24px] border border-border bg-surface p-5 shadow-modal sm:mx-6">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-bold text-navy">
                     Health<span className="text-accent">OS</span>
@@ -242,13 +248,19 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section id="how-it-works" aria-label="How it works" className="scroll-mt-20 pt-4">
+                <section aria-label="Trust and honesty" className="hos-trust-strip hos-card mt-2 grid gap-3 border border-border p-5 text-center shadow-card sm:grid-cols-3">
+          <p className="text-sm font-semibold text-navy">Human review required<span className="block font-normal text-ink-2">Nothing auto-filed, ever.</span></p>
+          <p className="text-sm font-semibold text-navy">Every figure has its source<span className="block font-normal text-ink-2">Counts link back to their lists.</span></p>
+          <p className="text-sm font-semibold text-navy">Synthetic demo data<span className="block font-normal text-ink-2">No real patient information. PHIPA gates documented, not claimed done.</span></p>
+        </section>
+
+<section id="how-it-works" aria-label="How it works" className="scroll-mt-20 pt-4">
           <h2 className="text-center text-h2">One flow, referral to follow-up</h2>
           <ol className="mt-6 flex flex-col items-stretch gap-3 md:flex-row md:items-stretch md:gap-0">
             {FLOW.map((s, i) => (
               <li key={s.n} className="contents">
                 <div
-                  className="hos-stagger flex-1 rounded-lg border border-border bg-surface p-4 text-center shadow-card md:min-w-0"
+                  className="hos-stagger hos-card flex-1 border border-border bg-surface p-5 text-center shadow-card md:min-w-0"
                   style={{ animationDelay: `${i * 90}ms` }}
                 >
                   <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent-tint text-accent">
@@ -277,10 +289,13 @@ export default function HomePage() {
 
         <section id="whats-inside" className="mt-12 scroll-mt-20" aria-label="Inside HealthOS">
           <h2 className="text-center text-h2">What&apos;s inside</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-3">
+          <div className="hos-tablet-grid mt-6 grid gap-5 md:grid-cols-3">
             {MODULES.map((m) => (
-              <div key={m.title} className="rounded-lg border border-border bg-surface p-4 shadow-card">
-                <h3 className="text-navy">{m.title}</h3>
+              <div key={m.title} className="hos-card border border-border bg-surface p-6 shadow-card">
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-tint text-accent">
+                  <StepIcon d={m.icon} />
+                </span>
+                <h3 className="mt-4 text-navy">{m.title}</h3>
                 <p className="mt-1 text-sm text-ink-2">{m.body}</p>
               </div>
             ))}
@@ -297,7 +312,7 @@ export default function HomePage() {
       </main>
 
       <footer className="border-t border-border bg-surface">
-        <div className="mx-auto max-w-6xl px-4 py-4 text-xs text-ink-3">
+        <div className="mx-auto max-w-7xl px-4 py-5 text-xs text-ink-3 sm:px-6">
           HealthOS — free tier only. PHIPA gates (PIA, breach-response process,
           PHIPA agreement, facility approval) are documented process gates, not
           done — see PHIPA-GATES.md.

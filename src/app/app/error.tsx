@@ -28,7 +28,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
           </button>
           <Link
             href="/app"
-            className="inline-flex min-h-12 items-center justify-center rounded-md border border-border bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface hover:no-underline"
+            className="inline-flex min-h-12 items-center justify-center rounded-md border border-border bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-muted-surface hover:no-underline"
           >
             Back to the dashboard
           </Link>

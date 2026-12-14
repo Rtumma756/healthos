@@ -105,12 +105,12 @@
   --text-micro: 12px;
   --text-stat: 28px;
 
-  --radius-card: 8px;
+  --radius-card: 16px;
   --radius-btn: 6px;
   --radius-modal: 12px;
 
-  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
-  --shadow-modal: 0 8px 24px rgba(16, 24, 40, 0.16);
+  --shadow-card: 0 1px 2px rgba(11,35,72,.05), 0 12px 32px -12px rgba(11,35,72,.18);
+  --shadow-modal: 0 24px 64px -16px rgba(11,35,72,.35), 0 4px 16px rgba(11,35,72,.12);
 
   --breakpoint-phone: 600px;
   --breakpoint-tablet: 840px;
@@ -172,7 +172,53 @@
    gradient — a very subtle #ffffff → #eff7ff wash on the hero only.
    All app surfaces stay flat. */
 .hos-hero-wash {
-  background: linear-gradient(180deg, #ffffff 0%, #eff7ff 100%);
+  background:
+    radial-gradient(720px 420px at 88% -10%, rgba(20,184,166,.20), transparent 62%),
+    radial-gradient(820px 520px at 4% 0%, rgba(0,104,245,.16), transparent 60%),
+    linear-gradient(180deg, #ffffff 0%, #eff7ff 72%, #e6f2ff 100%);
+}
+@media (prefers-color-scheme: dark) {
+  .hos-hero-wash {
+    background:
+      radial-gradient(720px 420px at 88% -10%, rgba(94,234,212,.16), transparent 62%),
+      radial-gradient(820px 520px at 4% 0%, rgba(96,165,250,.22), transparent 60%),
+      linear-gradient(180deg, #0b2348 0%, #0d2a55 100%);
+  }
+}
+/* Premium Batch 1 (Dec 14): calm ambient app surface, soft-depth cards,
+   hover lift, route entrance, scrollable section nav. Presentation only. */
+.hos-app-surface {
+  background:
+    radial-gradient(900px 480px at 100% -8%, rgba(20,184,166,.10), transparent 60%),
+    radial-gradient(1000px 560px at -10% 0%, rgba(0,104,245,.10), transparent 58%),
+    linear-gradient(180deg, #f7fbff 0%, #ffffff 420px);
+}
+.hos-glass-header {
+  background: rgba(255,255,255,.82);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+}
+.hos-card {
+  border-radius: 16px;
+  transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
+}
+@media (hover:hover) {
+  .hos-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 20px 44px -16px rgba(11,35,72,.28), 0 2px 8px rgba(11,35,72,.06);
+    border-color: #bcd8f7;
+  }
+}
+.hos-route { animation: hos-route-in .32s ease-out both; }
+@keyframes hos-route-in { from { opacity:0; transform: translateY(6px);} to { opacity:1; transform:none;} }
+.hos-nav-scroll {
+  overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(90deg, #000 92%, transparent);
+}
+.hos-nav-scroll::-webkit-scrollbar { display:none; }
+.hos-trust-strip { background: linear-gradient(90deg, rgba(0,104,245,.08), rgba(20,184,166,.10)); }
+@media (min-width:600px) and (max-width:1023px) {
+  .hos-tablet-grid { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
 }
 
 /* Workflow-step entrance: gentle fade-up, staggered via inline
@@ -329,4 +375,17 @@ textarea.hos-field {
    lifts the ConfirmDialog buttons (the only ds-btn use in the app). */
 .ds-btn {
   min-height: 44px;
+}
+
+/* Premium KPI/dashboard cards: ds-card is synced registry CSS, so the
+   soft-depth/hover treatment lives here as an app-owned override. */
+.ds-card {
+  border-radius: 16px;
+  transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
+}
+@media (hover:hover) {
+  .ds-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 20px 44px -16px rgba(11,35,72,.28), 0 2px 8px rgba(11,35,72,.06);
+  }
 }
