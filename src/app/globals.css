@@ -399,3 +399,23 @@ textarea.hos-field {
   .hos-card:hover, .ds-card:hover { transform: none !important; }
 }
 html { scroll-padding-top: 76px; }
+
+/* Audit fix round, Dec 21, 2026 — responsive hardening.
+   overflow-x: clip (not hidden) on body prevents a stray wide element
+   from giving the whole page a horizontal scrollbar at phone/tablet
+   widths without breaking position: sticky headers. Long unbroken
+   strings (ids, emails, refs) wrap inside table cells instead of
+   forcing the table wider than its container at 600–1280px. */
+@layer base {
+  body {
+    overflow-x: clip;
+  }
+  img,
+  video {
+    max-width: 100%;
+  }
+}
+table.hos-responsive td,
+table.hos-responsive th {
+  overflow-wrap: anywhere;
+}

@@ -125,17 +125,17 @@ export default function HomePage() {
     <div className="hos-hero min-h-screen bg-page">
       <header className="hos-glass-header sticky top-0 z-20 border-b border-border">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <a href="/" className="text-lg font-bold text-navy">
+          <Link href="/" className="inline-flex min-h-11 items-center text-lg font-bold text-navy">
             Health<span className="text-accent">OS</span>
-          </a>
+          </Link>
           <nav className="flex items-center gap-4 text-sm" aria-label="Product">
-            <Link href="/auth/signin" className="hidden py-1 font-semibold text-ink-2 hover:text-accent min-[600px]:inline">
+            <Link href="/auth/signin" className="hidden min-h-11 items-center font-semibold text-ink-2 hover:text-accent min-[600px]:inline-flex">
               Clinic Operations
             </Link>
-            <Link href="/auth/signin" className="hidden py-1 font-semibold text-ink-2 hover:text-accent min-[600px]:inline">
+            <Link href="/auth/signin" className="hidden min-h-11 items-center font-semibold text-ink-2 hover:text-accent min-[600px]:inline-flex">
               Long-Term Care
             </Link>
-            <Link href="#how-it-works" className="py-1 font-semibold text-ink-2 hover:text-accent">
+            <Link href="#how-it-works" className="inline-flex min-h-11 items-center font-semibold text-ink-2 hover:text-accent">
               How It Works
             </Link>
             <Link
@@ -153,7 +153,7 @@ export default function HomePage() {
           <div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-[1.05fr_1fr]">
             <div>
               <p className="inline-flex rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-accent">
-                Clinical Operations Platform
+                Clinical Operations Platform · Beta demo
               </p>
               <h1 className="mt-4 text-[40px] leading-[1.05] font-bold tracking-tight text-navy md:text-[64px]">
                 Less administration.
@@ -313,7 +313,8 @@ export default function HomePage() {
 
       <footer className="border-t border-border bg-surface">
         <div className="mx-auto max-w-7xl px-4 py-5 text-xs text-ink-3 sm:px-6">
-          HealthOS — free tier only. PHIPA gates (PIA, breach-response process,
+          HealthOS Beta demo — synthetic data only, not for real patient or
+          resident data. Free tier only. PHIPA gates (PIA, breach-response process,
           PHIPA agreement, facility approval) are documented process gates, not
           done — see PHIPA-GATES.md.
         </div>

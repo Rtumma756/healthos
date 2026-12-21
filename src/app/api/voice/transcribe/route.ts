@@ -15,8 +15,20 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/session";
 import { hasPermission } from "@/lib/permissions";
 import { transcribeAudioWithGroq, transcriptionStatus } from "@/lib/voice/transcription";
+import { isSameOriginRequest } from "@/lib/http-guard";
 
 export async function POST(req: Request) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Invalid request." }, { status: 403 });
+  }
+  // Reject oversized uploads before parsing the multipart body.
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > 26 * 1024 * 1024) {
+    return NextResponse.json(
+      { error: "That recording is larger than 25 MB — keep voice messages short." },
+      { status: 413 },
+    );
+  }
   const ctx = await getCurrentSession();
   if (!ctx) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   if (!hasPermission(ctx.user.roles, "voice", "create")) {
@@ -54,10 +66,18 @@ export async function POST(req: Request) {
       note: "Check the text before filing it — it still needs a person to review it.",
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Transcription failed.";
+    // Provider error detail stays in the server log; the client gets a
+    // plain-words state (audit Dec 21: no internal detail in responses).
+    console.error("POST /api/voice/transcribe failed", err);
+    const message = err instanceof Error ? err.message : "";
     const configured = !message.includes("not configured");
     return NextResponse.json(
-      { error: message, configured },
+      {
+        error: configured
+          ? "Transcription failed. Try recording again."
+          : "Transcription is not configured.",
+        configured,
+      },
       { status: configured ? 502 : 503 },
     );
   }

@@ -4,14 +4,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { registerAccount } from "@/lib/services/registration";
+import { clientIp, isRateLimited, isSameOriginRequest, readJsonBody } from "@/lib/http-guard";
 
 export async function POST(req: NextRequest) {
-  let body: { name?: string; email?: string; password?: string; facilityRequest?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Invalid request." }, { status: 403 });
   }
+  if (isRateLimited(`register:${clientIp(req)}`, 10, 60 * 60 * 1000)) {
+    return NextResponse.json(
+      { error: "Too many account requests. Wait a while and try again." },
+      { status: 429 },
+    );
+  }
+  const parsed = await readJsonBody<{
+    name?: string;
+    email?: string;
+    password?: string;
+    facilityRequest?: string;
+  }>(req, 8 * 1024);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.body;
   let db;
   try {
     db = getDb();

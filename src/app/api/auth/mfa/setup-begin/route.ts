@@ -16,5 +16,8 @@ export async function GET() {
   }
   const { secret, otpauthUrl } = generateMfaSecret(ctx.user.email);
   const qrCode = await QRCode.toDataURL(otpauthUrl);
-  return NextResponse.json({ secret, otpauthUrl, qrCode });
+  return NextResponse.json(
+    { secret, otpauthUrl, qrCode },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

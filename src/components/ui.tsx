@@ -77,7 +77,7 @@ export function SecondaryButton({
 
 export function TextLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <a href={href} className="font-semibold text-accent hover:underline">
+    <a href={href} className="inline-flex min-h-11 items-center font-semibold text-accent hover:underline">
       {children}
     </a>
   );
@@ -114,7 +114,7 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
 export function DemoBanner() {
   return (
     <div className="mb-4 rounded-2xl border border-warn bg-warn-bg px-4 py-3 text-sm text-warn shadow-card">
-      Synthetic demo data — no real patient or resident information. Nothing here is a clinical record.
+      Beta demo — synthetic data only. No real patient or resident information, and nothing here is a clinical record. PHIPA process gates are documented, not done (see PHIPA-GATES.md).
     </div>
   );
 }

@@ -27,7 +27,7 @@ export function AuthShell({
     <div className="hos-hero-wash flex min-h-screen items-center justify-center bg-page px-4 py-8">
       <div className="w-full max-w-[420px]">
         <div className="mb-6 text-center">
-          <Link href="/" className="inline-flex items-center gap-2 text-xl font-bold text-navy hover:no-underline">
+          <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-xl font-bold text-navy hover:no-underline">
             <span
               aria-hidden="true"
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-lg font-bold text-on-accent"
@@ -45,8 +45,12 @@ export function AuthShell({
         <p className="mt-4 text-center text-sm text-ink-2">
           {footer ?? "New accounts are reviewed by your Organization Admin before they can sign in."}
         </p>
+        <p className="mt-2 text-center text-sm font-semibold text-ink-2">
+          Beta demo — synthetic data only. Not for real patient or resident
+          data; PHIPA process gates are documented, not done.
+        </p>
         <p className="mt-2 text-center text-sm text-ink-2">
-          <Link href="/">← Back to the homepage</Link>
+          <Link href="/" className="inline-flex min-h-11 items-center">← Back to the homepage</Link>
         </p>
       </div>
     </div>

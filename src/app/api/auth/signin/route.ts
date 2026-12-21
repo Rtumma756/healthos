@@ -5,18 +5,26 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { sessionCookie, signIn, PENDING_SIGNIN_MESSAGE } from "@/lib/auth";
 import { writeAuditEvent } from "@/lib/audit";
+import { clientIp, isRateLimited, isSameOriginRequest, readJsonBody } from "@/lib/http-guard";
 
 export async function POST(req: NextRequest) {
-  let body: { email?: string; password?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Invalid request." }, { status: 403 });
   }
+  const parsed = await readJsonBody<{ email?: string; password?: string }>(req, 8 * 1024);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.body;
   const email = (body.email ?? "").trim();
   const password = body.password ?? "";
   if (!email || !password) {
     return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
+  }
+  // Best-effort per-instance throttle (see http-guard.ts honest limit).
+  if (isRateLimited(`signin:${clientIp(req)}:${email.toLowerCase()}`, 15, 10 * 60 * 1000)) {
+    return NextResponse.json(
+      { error: "Too many sign-in attempts. Wait a few minutes and try again." },
+      { status: 429 },
+    );
   }
   let db;
   try {

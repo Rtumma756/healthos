@@ -6,14 +6,15 @@ import { getDb } from "@/lib/db";
 import { getCurrentSession, getSessionToken } from "@/lib/session";
 import { enrolMfa, getSessionContext } from "@/lib/auth";
 import { writeAuditEvent } from "@/lib/audit";
+import { isSameOriginRequest, readJsonBody } from "@/lib/http-guard";
 
 export async function POST(req: NextRequest) {
-  let body: { secret?: string; code?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Invalid request." }, { status: 403 });
   }
+  const parsed = await readJsonBody<{ secret?: string; code?: string }>(req, 4 * 1024);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const body = parsed.body;
   const secret = (body.secret ?? "").trim();
   const code = (body.code ?? "").trim();
   if (!secret || !code) return NextResponse.json({ error: "Secret and code are required." }, { status: 400 });
@@ -45,5 +46,8 @@ export async function POST(req: NextRequest) {
     entityType: "User",
     entityId: ctx.user.id,
   }).catch(() => undefined);
-  return NextResponse.json({ ok: true, backupCodes: result.backupCodes });
+  return NextResponse.json(
+    { ok: true, backupCodes: result.backupCodes },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

@@ -84,7 +84,7 @@ export function ListToolbar({
       {count ? <span className="ml-auto text-sm text-ink-2">{count}</span> : null}
       {extra}
       {clearHref ? (
-        <a href={clearHref} className="text-sm font-semibold text-accent">
+        <a href={clearHref} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-accent">
           Clear
         </a>
       ) : null}

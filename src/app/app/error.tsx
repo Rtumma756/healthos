@@ -15,7 +15,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
       </p>
       <Card className="mt-4 max-w-2xl p-4">
         <Callout tone="bad">
-          {error.message ? `Error: ${error.message}` : "The page failed to load."}
+          The page failed to load.
           {error.digest ? ` (ref ${error.digest})` : ""}
         </Callout>
         <div className="mt-4 flex flex-wrap gap-2">

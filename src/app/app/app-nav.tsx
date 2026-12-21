@@ -78,7 +78,7 @@ export function AppBreadcrumb() {
   });
   return (
     <nav aria-label="Breadcrumb" className="border-t border-border bg-surface">
-      <ol className="mx-auto flex max-w-7xl flex-wrap items-center gap-1 px-4 py-2 text-sm sm:px-6">
+      <ol className="mx-auto flex max-w-7xl flex-wrap items-center gap-1 px-4 text-sm sm:px-6">
         {crumbs.map((c, i) => (
           <li key={`${c.label}-${i}`} className="flex items-center gap-1">
             {i > 0 ? (
@@ -87,7 +87,7 @@ export function AppBreadcrumb() {
               </span>
             ) : null}
             {c.href ? (
-              <Link href={c.href} className="font-semibold text-accent">
+              <Link href={c.href} className="inline-flex min-h-11 items-center px-1 font-semibold text-accent">
                 {c.label}
               </Link>
             ) : (
