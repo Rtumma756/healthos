@@ -3,7 +3,7 @@
 // permissions + facility/cross-tenant scoping, inbox referral items,
 // pointer-only notifications, SLA-breach processing, reporting
 // figures. Runs against TEST_DATABASE_URL with throwaway orgs.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { testDb, makeOrg, makeUser, ctxFor, uniq } from "./helpers";
 import {
   FOLLOW_UP_TYPES,
@@ -112,6 +112,11 @@ async function makeReferral(docId: string, overrides: Record<string, unknown> = 
 }
 
 beforeAll(async () => {
+  // Date-rot guard (Dec 26, 2026): fixtures are pinned to Dec 2026;
+  // freeze only Date (timers/DB stay real) so "future slot"/SLA
+  // assertions do not rot as wall-clock passes the fixture dates.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-10T12:00:00-05:00"));
   db = testDb();
   const org = await makeOrg(db);
   orgId = org.id;
@@ -155,6 +160,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  vi.useRealTimers();
   await db.$disconnect();
 });
 

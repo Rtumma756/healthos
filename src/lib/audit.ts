@@ -92,15 +92,22 @@ export function computeAuditHash(input: {
 
 export async function writeAuditEvent(db: Db, input: AuditInput): Promise<void> {
   const at = new Date();
-  // The chain link is the latest row for this org. Runs inside the
-  // caller's transaction where one exists, so the link is atomic with
-  // the mutation it records.
-  const last = await db.auditEvent.findFirst({
+  // The chain link is the chain HEAD for this org: the row whose hash
+  // no other row points back to. Ordering by createdAt alone is not
+  // deterministic when two events land in the same millisecond (rapid
+  // sequential writes; exposed Dec 26, 2026 by the date-frozen test
+  // fixtures) and could fork the chain. Runs inside the caller's
+  // transaction where one exists, so the link is atomic with the
+  // mutation it records. Beta-scale cost: two hash columns per write.
+  const links = await db.auditEvent.findMany({
     where: { organizationId: input.organizationId },
-    orderBy: { createdAt: "desc" },
-    select: { hash: true },
+    select: { hash: true, prevHash: true, createdAt: true },
   });
-  const prevHash = last?.hash ?? GENESIS_HASH;
+  const pointedTo = new Set(links.map((l) => l.prevHash));
+  const heads = links
+    .filter((l) => !pointedTo.has(l.hash))
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const prevHash = heads[0]?.hash ?? GENESIS_HASH;
   const hash = computeAuditHash({
     prevHash,
     organizationId: input.organizationId,
@@ -134,10 +141,31 @@ export async function verifyAuditChain(
   db: Db,
   organizationId: string,
 ): Promise<{ ok: boolean; checked: number; brokenAtId?: string; reason?: string }> {
-  const rows = await db.auditEvent.findMany({
+  const unordered = await db.auditEvent.findMany({
     where: { organizationId },
-    orderBy: { createdAt: "asc" },
   });
+  // Walk the prevHash links from GENESIS instead of trusting
+  // createdAt order (same-millisecond events have no stable order).
+  // A fork (two rows claiming one prevHash) or an orphan row that
+  // the walk never reaches is a broken chain.
+  const byPrev = new Map<string, (typeof unordered)[number]>();
+  for (const row of unordered) {
+    if (byPrev.has(row.prevHash)) {
+      return { ok: false, checked: unordered.length, brokenAtId: row.id, reason: "fork — two rows claim the same prevHash" };
+    }
+    byPrev.set(row.prevHash, row);
+  }
+  const rows: typeof unordered = [];
+  let cursor = byPrev.get(GENESIS_HASH);
+  while (cursor) {
+    rows.push(cursor);
+    cursor = byPrev.get(cursor.hash);
+  }
+  if (rows.length !== unordered.length) {
+    const reached = new Set(rows.map((r) => r.id));
+    const orphan = unordered.find((r) => !reached.has(r.id));
+    return { ok: false, checked: unordered.length, brokenAtId: orphan?.id, reason: "orphan row not reachable from GENESIS" };
+  }
   let expectedPrev = GENESIS_HASH;
   for (const row of rows) {
     if (row.prevHash !== expectedPrev) {
