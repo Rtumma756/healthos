@@ -54,6 +54,7 @@ export async function GET() {
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
+      "Cache-Control": "no-store",
       "Content-Disposition": `attachment; filename="healthos-audit-${new Date().toISOString().slice(0, 10)}.csv"`,
     },
   });

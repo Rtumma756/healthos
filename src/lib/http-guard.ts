@@ -97,3 +97,40 @@ export function clientIp(req: Request): string {
   if (forwarded) return forwarded.split(",")[0].trim() || "unknown";
   return req.headers.get("x-real-ip") ?? "unknown";
 }
+
+export type RawBodyResult =
+  | { ok: true; body: Buffer }
+  | { ok: false; status: 400 | 413; error: string };
+
+/**
+ * Streaming raw-body cap (Dec 26, 2026): reads at most maxBytes+1
+ * bytes and stops, so an oversized body is never fully buffered
+ * before rejection. Used by the Twilio webhook, which previously
+ * did an unbounded req.arrayBuffer() before signature checks and
+ * needs the exact raw bytes for HMAC verification.
+ */
+export async function readRawBody(req: Request, maxBytes: number): Promise<RawBodyResult> {
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return { ok: false, status: 413, error: "That request is too large." };
+  }
+  if (!req.body) return { ok: true, body: Buffer.alloc(0) };
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, status: 413, error: "That request is too large." };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, status: 400, error: "Invalid request." };
+  }
+  return { ok: true, body: Buffer.concat(chunks) };
+}

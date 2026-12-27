@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db";
 import { ROLE_PERMISSION_MATRIX, ROLES, RESOURCES } from "@/lib/permissions";
 import { Card, PageHeader } from "@/components/ui";
 import { PersonCell } from "@/components/avatar";
+import { PHIPA_GATES, phipaGateState, realPhiAllowed } from "@/lib/phipa-gates";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function SettingsPage() {
   const ctx = await requireSession();
   const db = getDb();
   const org = await db.organization.findUnique({ where: { id: ctx.user.organizationId } });
+  const gates = phipaGateState();
 
   return (
     <div>
@@ -40,12 +42,17 @@ export default async function SettingsPage() {
             session timeouts). Four gates still need a human process before any real patient or resident data
             enters HealthOS — they are documented in the repo’s PHIPA-GATES.md and are NOT claimed done:
           </p>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-            <li>Privacy Impact Assessment (PIA)</li>
-            <li>Breach-response process</li>
-            <li>PHIPA agreement with the facility</li>
-            <li>Facility approval to pilot</li>
+          <ul className="mt-2 space-y-1 text-sm">
+            {PHIPA_GATES.map((gate) => (
+              <li key={gate.id} className="flex justify-between gap-4">
+                <span>{gate.label}</span>
+                <span className="font-semibold">{gates[gate.id] ? "Marked done" : "Not done"}</span>
+              </li>
+            ))}
           </ul>
+          <p className="mt-3 text-sm text-ink-2">
+            Real patient or resident data: {realPhiAllowed() ? "all gates marked done — still needs the signed documents behind them" : "not allowed — synthetic demo data only"}.
+          </p>
         </Card>
       </div>
 

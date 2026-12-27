@@ -15,6 +15,11 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { twilioConfigFromEnv } from "@/lib/voice/twilio-adapter";
 import { ingestRawProviderEvent } from "@/lib/services/voice";
+import { readRawBody } from "@/lib/http-guard";
+
+// Twilio status callbacks are small form posts; cap well above any
+// real callback so an oversized body is refused before DB/signature work.
+const MAX_WEBHOOK_BYTES = 64 * 1024;
 
 export async function POST(req: Request) {
   if (!twilioConfigFromEnv()) {
@@ -24,7 +29,9 @@ export async function POST(req: Request) {
     );
   }
   const signature = req.headers.get("X-Twilio-Signature") ?? "";
-  const rawBody = Buffer.from(await req.arrayBuffer());
+  const read = await readRawBody(req, MAX_WEBHOOK_BYTES);
+  if (!read.ok) return NextResponse.json({ error: read.error }, { status: read.status });
+  const rawBody = read.body;
   const db = getDb();
   // Resolve the tenant from the call the event names, so the event
   // lands in the right tenant. The CallSid arrives in the form body.

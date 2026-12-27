@@ -7,10 +7,18 @@ import { NextResponse } from "next/server";
 import QRCode from "qrcode";
 import { getCurrentSession } from "@/lib/session";
 import { generateMfaSecret } from "@/lib/auth";
+import { isRateLimited } from "@/lib/http-guard";
 
 export async function GET() {
   const ctx = await getCurrentSession();
   if (!ctx) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  // Each call mints a fresh secret; bound enrolment attempts per user.
+  if (isRateLimited(`mfa-setup-begin:${ctx.user.id}`, 10, 10 * 60_000)) {
+    return NextResponse.json(
+      { error: "Too many MFA setup attempts — wait a few minutes and try again." },
+      { status: 429, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   if (ctx.user.mfaEnabled) {
     return NextResponse.json({ error: "MFA is already set up for this account." }, { status: 400 });
   }
