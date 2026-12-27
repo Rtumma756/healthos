@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import nextConfig from "../next.config";
 import { readRawBody } from "../src/lib/http-guard";
 import { phipaGateState, realPhiAllowed } from "../src/lib/phipa-gates";
+import { computeTwilioSignature, verifiedTwilioWebhookParams } from "../src/lib/voice/twilio-adapter";
 
 const read = (rel: string) => readFileSync(join(__dirname, "..", rel), "utf8");
 const post = (body: string, headers: Record<string, string> = {}) =>
@@ -72,5 +73,33 @@ describe("route wiring (source)", () => {
     const rules = await nextConfig.headers!();
     const byKey = new Map(rules[0].headers.map((h) => [h.key, h.value]));
     expect(byKey.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+  });
+});
+
+describe("Twilio webhook signature-first + honest unknown-call (Dec 27)", () => {
+  const url = "https://healthos.example/api/voice/webhooks/twilio";
+  const body = Buffer.from("CallSid=CA123&CallStatus=completed");
+  const params = { CallSid: "CA123", CallStatus: "completed" };
+  it("valid signature returns params", () => {
+    const sig = computeTwilioSignature("tokentest", url, params);
+    expect(verifiedTwilioWebhookParams("tokentest", url, body, sig)).toEqual(params);
+  });
+  it("bogus/missing/wrong-token signature returns null", () => {
+    const sig = computeTwilioSignature("tokentest", url, params);
+    expect(verifiedTwilioWebhookParams("tokentest", url, body, "bogus")).toBeNull();
+    expect(verifiedTwilioWebhookParams("tokentest", url, body, "")).toBeNull();
+    expect(verifiedTwilioWebhookParams("wrongtoken", url, body, sig)).toBeNull();
+  });
+  it("tampered body after signing returns null", () => {
+    const sig = computeTwilioSignature("tokentest", url, params);
+    const tampered = Buffer.from("CallSid=CA999&CallStatus=completed");
+    expect(verifiedTwilioWebhookParams("tokentest", url, tampered, sig)).toBeNull();
+  });
+  it("route verifies before DB lookup and never claims unknown events stored", () => {
+    const src = read("src/app/api/voice/webhooks/twilio/route.ts");
+    expect(src.indexOf("verifiedTwilioWebhookParams(")).toBeLessThan(src.indexOf("db.voiceCall.findUnique"));
+    expect(src).toContain("stored: false");
+    expect(src).toContain("not stored, not processed");
+    expect(src).not.toContain("stored for reconciliation");
   });
 });

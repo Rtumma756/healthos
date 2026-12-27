@@ -95,6 +95,16 @@ export function verifyTwilioSignature(authToken: string, url: string, params: Re
   return diff === 0;
 }
 
+/** Parse + verify a Twilio webhook form body in one step. Returns the
+ *  params only when the signature is valid, else null — callers must
+ *  not act on (or look up) unverified params. Pure/unit-testable. */
+export function verifiedTwilioWebhookParams(
+  authToken: string, url: string, rawBody: Buffer, signature: string,
+): Record<string, string> | null {
+  const params = Object.fromEntries(new URLSearchParams(rawBody.toString("utf8")));
+  return verifyTwilioSignature(authToken, url, params, signature) ? params : null;
+}
+
 const CALL_STATUS_MAP: Record<string, CallStatusValue> = {
   queued: "queued",
   initiated: "started",
@@ -272,8 +282,8 @@ export function createTwilioAdapter(config: TwilioConfig | null, fetchFn: FetchF
     async handleWebhook(rawBody: Buffer, signature: string, headers: Headers): Promise<ProviderEvent[]> {
       if (!config) throw new Error(notConfigured().message);
       const url = headers.get("x-twilio-callback-url") ?? `${config.baseUrl ?? ""}/api/voice/webhooks/twilio`;
-      const params = Object.fromEntries(new URLSearchParams(rawBody.toString("utf8")));
-      if (!verifyTwilioSignature(config.authToken, url, params, signature)) {
+      const params = verifiedTwilioWebhookParams(config.authToken, url, rawBody, signature);
+      if (!params) {
         throw new Error("Twilio webhook signature verification failed — event ignored.");
       }
       const eventType = `call.${(params.CallStatus ?? "unknown").toLowerCase()}`;
